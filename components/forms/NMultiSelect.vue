@@ -187,6 +187,7 @@ onBeforeUnmount(() =>
             />
         </button>
         <Teleport :to="floating.target.value">
+            <Transition name="n-ms-pop">
             <div
                 v-if="open"
                 :id="panelId"
@@ -231,6 +232,7 @@ onBeforeUnmount(() =>
                     </button>
                 </div>
             </div>
+            </Transition>
         </Teleport>
     </div>
 </template>
@@ -387,8 +389,23 @@ onBeforeUnmount(() =>
     outline: 2px solid var(--accent);
     outline-offset: 1px;
 }
+.n-ms-pop-enter-active,
+.n-ms-pop-leave-active {
+    transition:
+        opacity 0.14s ease,
+        transform 0.14s ease;
+}
+.n-ms-pop-enter-from,
+.n-ms-pop-leave-to {
+    opacity: 0;
+    transform: translateY(-6px);
+}
 @media (prefers-reduced-motion: reduce) {
     .n-ms__chev {
+        transition: none;
+    }
+    .n-ms-pop-enter-active,
+    .n-ms-pop-leave-active {
         transition: none;
     }
 }
