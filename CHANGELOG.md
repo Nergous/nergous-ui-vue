@@ -5,6 +5,8 @@ The project loosely follows [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+## v1.3.1 - 2026-12-22
+
 ### Changed
 
 - `NDataTable`: the label of the sorted column is heavier and darker, in
