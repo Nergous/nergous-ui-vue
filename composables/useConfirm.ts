@@ -15,9 +15,12 @@ export function useConfirm<T = unknown>() {
     const open = ref(false);
     const payload = ref<T | null>(null);
     const loading = ref(false);
+    // Counts ask() calls, so a finished action only touches its own dialog.
+    let session = 0;
 
     /** Open the dialog for a payload. */
     function ask(data: T | null = null): void {
+        session++;
         payload.value = data as T | null;
         loading.value = false;
         open.value = true;
@@ -31,15 +34,17 @@ export function useConfirm<T = unknown>() {
 
     /**
      * Run the confirmed action with loading on; close on success. On failure the
-     * dialog stays open, loading resets and the error is rethrown.
+     * dialog stays open, loading resets and the error is rethrown. A dialog
+     * opened by a later ask() is left alone.
      */
     async function run(action: (payload: T | null) => unknown): Promise<void> {
+        const own = session;
         loading.value = true;
         try {
             await action(payload.value as T | null);
-            close();
+            if (own === session) close();
         } catch (error) {
-            loading.value = false;
+            if (own === session) loading.value = false;
             throw error;
         }
     }

@@ -92,8 +92,14 @@ watch(
 .n-brand__txt {
     display: flex;
     flex-direction: column;
+    min-width: 0;
     line-height: 1.05;
     overflow: hidden;
+}
+.n-brand__name,
+.n-brand__sub {
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 .n-brand__name {
     font-weight: 800;

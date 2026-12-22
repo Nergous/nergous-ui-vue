@@ -134,23 +134,17 @@ function jumpToPage(): void {
     emit("update:page", normalizedTarget.value);
 }
 
-// Windowed page list with ellipses: always show first/last, current ±1.
+// Windowed page list with ellipses: first/last always shown. Above 7 pages the
+// list always has 7 entries, so prev/next stay under the pointer while paging.
 const items = computed<Array<number | string>>(() => {
     const total = totalPages.value;
     const cur = currentPage.value;
-    if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
-    const set = new Set([1, total, cur, cur - 1, cur + 1]);
-    const list = [...set]
-        .filter((p) => p >= 1 && p <= total)
-        .sort((a, b) => a - b);
-    const out: Array<number | string> = [];
-    let prev = 0;
-    for (const p of list) {
-        if (p - prev > 1) out.push("…");
-        out.push(p);
-        prev = p;
-    }
-    return out;
+    const run = (from: number, length: number): number[] =>
+        Array.from({ length }, (_, i) => from + i);
+    if (total <= 7) return run(1, total);
+    if (cur <= 4) return [...run(1, 5), "…", total];
+    if (cur >= total - 3) return [1, "…", ...run(total - 4, 5)];
+    return [1, "…", ...run(cur - 1, 3), "…", total];
 });
 </script>
 
@@ -178,7 +172,10 @@ const items = computed<Array<number | string>>(() => {
             >
                 <NIcon name="chevron-left" :size="15" />
             </button>
-            <template v-for="(it, i) in items" :key="i">
+            <template
+                v-for="(it, i) in items"
+                :key="it === '…' ? (i === 1 ? 'gap-start' : 'gap-end') : it"
+            >
                 <span v-if="it === '…'" class="n-pg__gap" aria-hidden="true"
                     >…</span
                 >
@@ -262,6 +259,8 @@ const items = computed<Array<number | string>>(() => {
 }
 .n-pg__pages {
     gap: 6px;
+    flex-wrap: wrap;
+    max-width: 100%;
 }
 .n-pg__jump,
 .n-pg__size {
@@ -277,7 +276,8 @@ const items = computed<Array<number | string>>(() => {
     white-space: nowrap;
 }
 .n-pg__jump-input {
-    width: 8ch;
+    box-sizing: border-box;
+    width: 10ch;
     height: var(--control-h);
     padding: 0 12px;
     border: 1px solid var(--border);
@@ -343,7 +343,7 @@ const items = computed<Array<number | string>>(() => {
 .n-pg__pg.on {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fff;
+    color: var(--accent-on);
 }
 .n-pg__nav:focus,
 .n-pg__pg:focus {
@@ -359,11 +359,26 @@ const items = computed<Array<number | string>>(() => {
     cursor: not-allowed;
 }
 .n-pg__gap {
-    min-width: 24px;
+    /* as wide as a page button: the row keeps its width with one gap or two */
+    min-width: var(--control-h);
     text-align: center;
     color: var(--text-3);
     font-size: 13px;
     font-weight: 700;
     user-select: none;
+}
+/* Phones: prev, 7 entries and next fit one line of a padded card. */
+@media (max-width: 640px) {
+    .n-pg__pages {
+        gap: 3px;
+    }
+    .n-pg__nav,
+    .n-pg__pg {
+        min-width: 32px;
+        padding: 0 3px;
+    }
+    .n-pg__gap {
+        min-width: 32px;
+    }
 }
 </style>

@@ -12,8 +12,9 @@ interface TabOption {
 }
 
 // NTabs — horizontal WAI-ARIA tablist. v-model holds the active tab value.
-// tabs: [{ value, label }]. Roving tabindex + ←/↑/→/↓ + Home/End with selection
-// following focus (shared with NSegmented/NRadioGroup via useRovingRadio).
+// tabs: [{ value, label, disabled? }]. Roving tabindex + ←/↑/→/↓ + Home/End with
+// selection following focus (shared with NSegmented/NRadioGroup via
+// useRovingRadio); disabled tabs are skipped.
 // Pass an `aria-label` to name the tablist. Panels are rendered by the consumer;
 // to link them, pass a stable `id-base` and wire each panel as:
 //   id="${idBase}-panel-${value}" role="tabpanel" aria-labelledby="${idBase}-${value}"
@@ -54,6 +55,7 @@ const { setBtnRef, tabStop, select, onKeydown } = useRovingRadio(
             class="n-tab"
             :class="{ on: modelValue === t.value }"
             :aria-selected="modelValue === t.value"
+            :disabled="t.disabled"
             :aria-controls="idBase ? panelId(t.value) : undefined"
             :tabindex="i === tabStop ? 0 : -1"
             @click="select(i)"
@@ -84,8 +86,12 @@ const { setBtnRef, tabStop, select, onKeydown } = useRovingRadio(
         color 0.15s,
         border-color 0.15s;
 }
-.n-tab:not(.on):hover {
+.n-tab:not(.on, :disabled):hover {
     color: var(--text-2);
+}
+.n-tab:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
 }
 .n-tab.on {
     color: var(--text);

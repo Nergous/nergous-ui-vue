@@ -37,6 +37,7 @@ export interface Messages {
     "pagination.jumpError": string;
     "pagination.pageSize": string;
     "table.empty": string;
+    "table.loading": string;
     "table.clear": string;
     "table.selection": (count: number) => string;
     "table.range": (from: number, to: number, total: number) => string;
@@ -85,6 +86,7 @@ export interface Messages {
     "datePicker.time": string;
     "datePicker.hours": string;
     "datePicker.minutes": string;
+    "datePicker.invalid": string;
     richText: Partial<Record<string, string>>;
 }
 
@@ -124,6 +126,7 @@ export const enMessages: Messages = {
     "pagination.jumpError": "Enter a valid page number",
     "pagination.pageSize": "Rows per page",
     "table.empty": "No data",
+    "table.loading": "Loading…",
     "table.clear": "Clear selection",
     "table.selection": (count) => `${count} selected`,
     "table.range": (from, to, total) => `${from}–${to} of ${total}`,
@@ -173,5 +176,6 @@ export const enMessages: Messages = {
     "datePicker.time": "Time",
     "datePicker.hours": "Hours",
     "datePicker.minutes": "Minutes",
+    "datePicker.invalid": "Unrecognized value",
     richText: {},
 };

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Component, PropType } from "vue";
+import { computed, nextTick, ref, watch, type Component, type PropType } from "vue";
 import NIcon from "../primitives/NIcon.vue";
 import NBrand from "./NBrand.vue";
 import { useLabels } from "../../composables/useLocale.ts";
@@ -12,6 +12,8 @@ import { useLabels } from "../../composables/useLocale.ts";
 // compatible router link component via `linkAs`. The active item is
 // driven by `modelValue` (derive it from the current route in the parent) so the
 // component stays framework-agnostic.
+// Collapsing removes nothing from the DOM: texts fade while the width changes
+// and icons stay in place. Footer content should fade its texts the same way.
 type SidebarValue = string | number;
 
 interface SidebarItem {
@@ -50,6 +52,8 @@ const props = defineProps({
     //   mobile && !collapsed → drawer open (slid in)
     //   mobile && collapsed  → drawer hidden (slid out off-screen)
     // Desktop behaviour (mobile=false) is unchanged: collapsed = 248/74px width.
+    // The host renders the backdrop; Escape inside the drawer emits
+    // `update:collapsed` with true.
     mobile: { type: Boolean, default: false },
     brand: {
         type: Object as PropType<SidebarBrand>,
@@ -74,6 +78,38 @@ const emit = defineEmits<{
     navigate: [item: SidebarItem];
 }>();
 
+// The mobile drawer is either fully visible or off screen, so it never gets
+// narrow: its texts stay while it slides out.
+const narrow = computed(() => props.collapsed && !props.mobile);
+const drawerOpen = computed(() => props.mobile && !props.collapsed);
+
+const root = ref<HTMLElement | null>(null);
+let returnTo: HTMLElement | null = null;
+
+// Focus follows the drawer: into it on opening, back to the opener on closing.
+watch(drawerOpen, async (open) => {
+    if (open) {
+        returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        await nextTick();
+        const target =
+            root.value?.querySelector<HTMLElement>(".n-sb__item.on") ??
+            root.value?.querySelector<HTMLElement>(".n-sb__item");
+        target?.focus({ preventScroll: true });
+        return;
+    }
+    const active = document.activeElement;
+    if (!active || active === document.body || root.value?.contains(active)) {
+        returnTo?.focus({ preventScroll: true });
+    }
+    returnTo = null;
+});
+
+function onKeydown(event: KeyboardEvent): void {
+    if (event.key !== "Escape" || !drawerOpen.value || event.defaultPrevented) return;
+    event.preventDefault();
+    emit("update:collapsed", true);
+}
+
 function onItemClick(item: SidebarItem): void {
     if (!item.href) emit("update:modelValue", item.id);
     emit("navigate", item);
@@ -82,9 +118,11 @@ function onItemClick(item: SidebarItem): void {
 
 <template>
     <aside
+        ref="root"
         class="n-sb"
-        :class="{ collapsed, mobile, 'mobile-open': mobile && !collapsed }"
+        :class="{ collapsed, narrow, mobile, 'mobile-open': drawerOpen }"
         :inert="(mobile && collapsed) || undefined"
+        @keydown="onKeydown"
     >
         <div class="n-sb__brand">
             <NBrand
@@ -93,57 +131,54 @@ function onItemClick(item: SidebarItem): void {
                 :name="brand.name"
                 :sub="brand.sub"
                 size="md"
-                :show-sub="!collapsed"
             />
         </div>
 
         <nav class="n-sb__nav" :aria-label="lbl.navLabel">
             <template v-for="(g, gi) in groups" :key="gi">
-                <div v-if="!collapsed && g.label" class="n-sb__group">
-                    {{ g.label }}
+                <div v-if="g.label" class="n-sb__group">
+                    <span class="n-sb__group-text">{{ g.label }}</span>
                 </div>
                 <component
                     :is="it.href ? (it.external ? 'a' : linkAs) : 'button'"
                     v-for="it in g.items"
                     :key="it.id"
                     :href="it.href || undefined"
+                    :type="it.href ? undefined : 'button'"
                     :class="['n-sb__item', { on: modelValue === it.id }]"
                     :title="it.label"
-                    :aria-label="collapsed ? it.label : undefined"
+                    :aria-label="narrow ? it.label : undefined"
                     :aria-current="modelValue === it.id ? 'page' : undefined"
                     @click="onItemClick(it)"
                 >
                     <NIcon :name="it.icon || ''" :size="18" class="n-sb__icon" />
-                    <span v-if="!collapsed" class="n-sb__label">{{
-                        it.label
-                    }}</span>
-                    <span
-                        v-if="!collapsed && it.badge != null"
-                        class="n-sb__badge"
-                        >{{ it.badge }}</span
-                    >
+                    <span class="n-sb__label">{{ it.label }}</span>
+                    <span v-if="it.badge != null" class="n-sb__badge">{{ it.badge }}</span>
                 </component>
             </template>
         </nav>
 
         <div class="n-sb__foot">
-            <slot name="footer" :collapsed="collapsed" />
+            <slot name="footer" :collapsed="narrow" />
         </div>
     </aside>
 </template>
 
 <style scoped>
 .n-sb {
+    box-sizing: border-box;
     width: 248px;
     flex: none;
     display: flex;
     flex-direction: column;
+    /* Clips the texts while the rail is narrower than they are. */
+    overflow: hidden;
     background: var(--sidebar);
     border-right: 1px solid var(--border);
     transition: width 0.24s cubic-bezier(0.4, 0, 0.2, 1);
     height: 100%;
 }
-.n-sb.collapsed:not(.mobile) {
+.n-sb.narrow {
     width: 74px;
 }
 
@@ -168,17 +203,18 @@ function onItemClick(item: SidebarItem): void {
     transform: translateX(-100%);
     box-shadow: none;
 }
+
+/* The paddings are the same in both states and put the icons in the middle of
+   the narrow rail, so nothing jumps sideways. */
 .n-sb__brand {
-    height: 64px;
+    box-sizing: border-box;
+    height: var(--header-h, 68px);
     flex: none;
     display: flex;
     align-items: center;
-    padding: 0 18px;
+    overflow: hidden;
+    padding: 0 20px;
     border-bottom: 1px solid var(--border);
-}
-.collapsed:not(.mobile) .n-sb__brand {
-    justify-content: center;
-    padding: 0;
 }
 .n-sb__nav {
     flex: 1;
@@ -186,22 +222,56 @@ function onItemClick(item: SidebarItem): void {
     overflow-x: hidden;
     padding: 10px 12px;
 }
+
+/* A heading in the wide sidebar, a short divider in the narrow one. */
 .n-sb__group {
+    box-sizing: border-box;
+    position: relative;
+    display: flex;
+    align-items: center;
+    height: 28px;
+    overflow: hidden;
+    padding: 0 12px;
+    white-space: nowrap;
     font-size: 10.5px;
     font-weight: 700;
     letter-spacing: 0.07em;
     text-transform: uppercase;
     color: var(--text-3);
-    padding: 8px 12px 6px;
+    transition: height 0.24s cubic-bezier(0.4, 0, 0.2, 1);
 }
+.n-sb__group::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 12px;
+    width: 24px;
+    height: 1px;
+    background: var(--border-2);
+    opacity: 0;
+    transition: opacity 0.2s ease;
+}
+.n-sb.narrow .n-sb__group {
+    height: 17px;
+}
+.n-sb.narrow .n-sb__group::after {
+    opacity: 1;
+}
+/* Nothing to separate above the first group. */
+.n-sb.narrow .n-sb__group:first-child {
+    height: 0;
+}
+
 .n-sb__item {
+    box-sizing: border-box;
     position: relative;
     display: flex;
     align-items: center;
     gap: 11px;
     width: 100%;
     height: 40px;
-    padding: 0 11px;
+    overflow: hidden;
+    padding: 0 11px 0 15px;
     margin-bottom: 2px;
     border: none;
     border-radius: var(--radius-md);
@@ -211,11 +281,10 @@ function onItemClick(item: SidebarItem): void {
     color: var(--text-2);
     background: transparent;
     cursor: pointer;
-    transition: 0.14s;
+    transition:
+        background-color 0.14s,
+        color 0.14s;
     text-decoration: none;
-}
-.collapsed .n-sb__item {
-    justify-content: center;
 }
 .n-sb__item:hover {
     background: var(--surface-3);
@@ -242,10 +311,15 @@ function onItemClick(item: SidebarItem): void {
 }
 .n-sb__label {
     flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     text-align: left;
     white-space: nowrap;
 }
 .n-sb__badge {
+    box-sizing: border-box;
+    flex: none;
     min-width: 20px;
     height: 19px;
     padding: 0 6px;
@@ -259,10 +333,30 @@ function onItemClick(item: SidebarItem): void {
     align-items: center;
     justify-content: center;
 }
+
+/* Texts fade together with the width change. */
+.n-sb__label,
+.n-sb__badge,
+.n-sb__group-text,
+.n-sb__brand :deep(.n-brand__txt) {
+    transition: opacity 0.2s ease;
+}
+.n-sb.narrow .n-sb__label,
+.n-sb.narrow .n-sb__badge,
+.n-sb.narrow .n-sb__group-text,
+.n-sb.narrow .n-sb__brand :deep(.n-brand__txt) {
+    opacity: 0;
+}
+
 .n-sb__foot {
     flex: none;
     border-top: 1px solid var(--border);
     padding: 10px 12px;
+}
+/* Slotted buttons draw their icons as large as the navigation items do. */
+.n-sb__foot :deep(.n-btn > .n-icon) {
+    width: 18px;
+    height: 18px;
 }
 /* Visible focus for slotted footer controls (theme toggle, logout). */
 .n-sb__foot :deep(button:focus) {
@@ -272,10 +366,17 @@ function onItemClick(item: SidebarItem): void {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
 }
+
 /* Collapse/slide instantly for users who ask for reduced motion. */
 @media (prefers-reduced-motion: reduce) {
     .n-sb,
-    .n-sb.mobile {
+    .n-sb.mobile,
+    .n-sb__group,
+    .n-sb__group::after,
+    .n-sb__label,
+    .n-sb__badge,
+    .n-sb__group-text,
+    .n-sb__brand :deep(.n-brand__txt) {
         transition: none;
     }
 }

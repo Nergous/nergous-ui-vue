@@ -68,6 +68,7 @@ const lbl = useLabels(props, {
     gap: 6px;
 }
 .n-fchips__chip {
+    box-sizing: border-box;
     display: inline-flex;
     align-items: center;
     gap: 2px;

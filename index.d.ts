@@ -142,6 +142,10 @@ type Update<T = Value> = {
     /** v-model update payload. */
     "update:modelValue": [value: T];
 };
+type Sized = {
+    /** Control height, matching NInput and NButton. @defaultValue "md" */
+    size?: "sm" | "md" | "lg";
+};
 type Field = {
     /** Apply invalid-state styling. */
     error?: boolean;
@@ -369,7 +373,8 @@ export declare const NRichText: UIComponent<
 /** Themeable single-select listbox. Attributes other than class/style (aria-label, id, listeners) go to the combobox button. */
 export declare const NSelect: UIComponent<
     Model &
-        Field & {
+        Field &
+        Sized & {
             /** Selectable options. */
             options?: Option[];
         },
@@ -382,7 +387,8 @@ export declare const NSelect: UIComponent<
  */
 export declare const NDatePicker: UIComponent<
     Model<string> &
-        Field & {
+        Field &
+        Sized & {
             /** Picker kind and value format. @defaultValue "date" */
             type?: "date" | "datetime" | "time" | "month" | "year";
             /** Earliest value in the same format; a datetime also accepts a date. */
@@ -400,14 +406,18 @@ export declare const NDatePicker: UIComponent<
             /** Time "HH:mm" for a datetime that gets its first date; empty means the current time. */
             defaultTime?: string;
         },
-    Update<string>,
+    Update<string> & {
+        /** Typed text cannot be read (true) or is fine again (false). */
+        "update:invalid": [invalid: boolean];
+    },
     DefaultSlots,
     InputHTMLAttributes
 >;
 /** Themeable single-select listbox with client-side search. Attributes other than class/style go to the combobox button. */
 export declare const NSelectWithSearch: UIComponent<
     Model &
-        Field & {
+        Field &
+        Sized & {
             /** Selectable options. */
             options?: Option[];
             /** Search input placeholder. */
@@ -442,15 +452,20 @@ export declare const NRadioGroup: UIComponent<
     Model & {
         /** Radio options. */
         options?: Option[];
+        /** Disable the whole group. @defaultValue false */
+        disabled?: boolean;
     },
     Update
 >;
 /** Keyboard-accessible single-choice segmented control. */
 export declare const NSegmented: UIComponent<
-    Model & {
-        /** Segment options. */
-        options?: Option[];
-    },
+    Model &
+        Sized & {
+            /** Segment options. */
+            options?: Option[];
+            /** Disable the whole group. @defaultValue false */
+            disabled?: boolean;
+        },
     Update
 >;
 /** Drag-and-drop and file-picker input that emits accepted files. */
@@ -538,7 +553,7 @@ export declare const NStatCard: UIComponent<{
 /** Presentational activity-feed row. */
 export declare const NActivityRow: UIComponent<{
     /** Icon-chip tone. @defaultValue "info" */
-    tone?: Tone;
+    tone?: "ok" | "info" | "danger" | "warn" | "accent";
     /** NIcon name. */
     icon?: string;
     /** Primary actor text. */
@@ -620,6 +635,12 @@ export declare const NDataTable: UIComponent<
         selected?: Value[];
         /** Rows per client-side page. Zero disables pagination. */
         pageSize?: number;
+        /** Controlled one-based client-side page (v-model:page); uncontrolled when omitted. */
+        page?: number;
+        /** Show skeleton or dimmed rows and keep the page and footer while data loads. @defaultValue false */
+        loading?: boolean;
+        /** Announced while loading. @defaultValue "Loading…" */
+        loadingText?: string;
         /** Enable row hover styling. @defaultValue true */
         hover?: boolean;
         /** Emit sort changes without sorting rows locally. */
@@ -659,6 +680,8 @@ export declare const NDataTable: UIComponent<
         "update:selected": [keys: Value[]];
         /** Updated "all matching rows selected" state. */
         "update:allMatching": [value: boolean];
+        /** Client-side page changed by the pager or clamped to the row count. */
+        "update:page": [page: number];
         /** Activated row. */
         "row-click": [row: Row];
         /** Requested sort state. */
@@ -697,7 +720,7 @@ export declare const NDataTable: UIComponent<
 /** Inline semantic alert. */
 export declare const NAlert: UIComponent<{
     /** Alert tone. @defaultValue "info" */
-    tone?: Tone;
+    tone?: "info" | "ok" | "warn" | "danger";
     /** Optional heading. */
     title?: string;
     /** NIcon override. */
@@ -721,7 +744,7 @@ export declare const NProgress: UIComponent<{
     /** Display the percentage text. */
     showValue?: boolean;
     /** Progress-bar tone. @defaultValue "accent" */
-    tone?: Tone;
+    tone?: "accent" | "ok" | "warn" | "danger";
 }>;
 /** Indeterminate loading spinner. */
 export declare const NSpinner: UIComponent<{
@@ -761,7 +784,10 @@ export declare const NEmptyState: UIComponent<{
 }>;
 /** Centered modal dialog with focus trapping, dismissal, and scroll locking. */
 export declare const NModal: UIComponent<
-    DialogProps,
+    DialogProps & {
+        /** False disables the close button, Escape and the backdrop. @defaultValue true */
+        dismissible?: boolean;
+    },
     DialogEvents,
     DialogSlots
 >;
@@ -1047,7 +1073,8 @@ export interface Crumb {
 /** Multi-select with a checkbox panel; v-model is an array kept in options order. */
 export declare const NMultiSelect: UIComponent<
     Model<Value[]> &
-        Field & {
+        Field &
+        Sized & {
             /** Selectable options. */
             options?: Option[];
             /** Accessible filter name when not inside NFormField. */
@@ -1298,8 +1325,8 @@ export interface ScrollSpyOptions {
 export interface ScrollSpyControls {
     /** Active data-spy value, or null before a section becomes active. */
     active: Ref<string | null>;
-    /** Scroll to a matching section. @param value - Section identifier. @returns Nothing. */
-    scrollTo(value: Value): void;
+    /** Scroll to a matching section. @param value - Section identifier. @param behavior - Scroll behavior override. @returns Nothing. */
+    scrollTo(value: Value, behavior?: ScrollBehavior): void;
     /** Recompute the active section from current scroll position. @returns Nothing. */
     recompute(): void;
 }
@@ -1430,6 +1457,8 @@ export interface Messages {
     "pagination.pageSize": string;
     /** Table without rows. */
     "table.empty": string;
+    /** Announced while table rows load. */
+    "table.loading": string;
     /** Clear-selection button. */
     "table.clear": string;
     /** Selected-row count text. */
@@ -1525,6 +1554,8 @@ export interface Messages {
     "datePicker.hours": string;
     /** Minutes field. */
     "datePicker.minutes": string;
+    /** Message for typed text that cannot be read. */
+    "datePicker.invalid": string;
     /** NRichText labels, merged under the labels prop. */
     richText: RichTextLabels;
 }
@@ -1555,6 +1586,22 @@ export declare function createLocale(
  * @returns A computed dictionary with every key present.
  */
 export declare function useMessages(): ComputedRef<Messages>;
+/**
+ * Resolve label props against the dictionary: explicit prop, then provided message,
+ * then English default. Call during setup.
+ * @param props - Component props.
+ * @param map - Prop name to dictionary key.
+ * @returns A computed object with every mapped label.
+ */
+export declare function useLabels<
+    P extends object,
+    M extends { [K in keyof P]?: keyof Messages },
+>(
+    props: P,
+    map: M,
+): ComputedRef<{ [K in keyof M & keyof P]-?: Exclude<P[K], undefined | null> }>;
+/** Names accepted by NIcon. */
+export declare const ICON_NAMES: readonly string[];
 /** Reactive confirmation state returned by useConfirm. */
 export interface ConfirmState<T> {
     /** Dialog open state; bind to NConfirmDialog v-model. */

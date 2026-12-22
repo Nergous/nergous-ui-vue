@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useId, type PropType } from "vue";
+import { computed, useAttrs, useId, type PropType } from "vue";
 
 type ProgressTone = "accent" | "ok" | "warn" | "danger";
 
@@ -24,17 +24,38 @@ const props = defineProps({
     },
 });
 
-const pct = computed(() => Math.max(0, Math.min(100, props.value)));
+const pct = computed(() =>
+    Number.isFinite(props.value)
+        ? Math.round(Math.max(0, Math.min(100, props.value)))
+        : 0,
+);
 const color = computed(
     () =>
     COLORS[props.tone] || "var(--accent)",
 );
 
 const labelId = useId();
+
+// aria-label / aria-labelledby name the progressbar itself, not the wrapper.
+// Plain functions called from the template: `attrs` is not reactive, so a
+// computed would keep the first values.
+defineOptions({ inheritAttrs: false });
+const attrs = useAttrs();
+const naming = () => ({
+    "aria-label": attrs["aria-label"] as string | undefined,
+    "aria-labelledby": (attrs["aria-labelledby"] ??
+        (props.label ? labelId : undefined)) as string | undefined,
+});
+const rootAttrs = () =>
+    Object.fromEntries(
+        Object.entries(attrs).filter(
+            ([key]) => key !== "aria-label" && key !== "aria-labelledby",
+        ),
+    );
 </script>
 
 <template>
-    <div class="n-progress">
+    <div class="n-progress" v-bind="rootAttrs()">
         <div v-if="label || showValue" class="n-progress__head">
             <span :id="labelId" class="n-progress__label">{{ label }}</span>
             <span v-if="showValue" class="n-progress__value">{{ pct }}%</span>
@@ -45,7 +66,7 @@ const labelId = useId();
             :aria-valuenow="pct"
             aria-valuemin="0"
             aria-valuemax="100"
-            :aria-labelledby="label ? labelId : undefined"
+            v-bind="naming()"
         >
             <div
                 class="n-progress__bar"

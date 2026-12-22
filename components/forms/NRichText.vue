@@ -987,12 +987,29 @@ function computeEmpty(): boolean {
     );
 }
 
+// The placeholder also yields to an empty list, heading or quote being typed in.
+function showsPlaceholder(): boolean {
+    return computeEmpty() && !editable.value?.querySelector("ul,ol,h2,h3,h4,blockquote");
+}
+
+// Last value the editor produced or applied; its echo must not rewrite the DOM,
+// which would drop the list, heading or quote the caret is in.
+let lastValue: string | null = null;
+
 // Push the editor's HTML out through v-model (normalised to "" when empty).
 function sync(): void {
     const el = editable.value;
     if (!el) return;
-    isEmpty.value = computeEmpty();
-    emit("update:modelValue", isEmpty.value ? "" : el.innerHTML);
+    isEmpty.value = showsPlaceholder();
+    lastValue = computeEmpty() ? "" : el.innerHTML;
+    emit("update:modelValue", lastValue);
+}
+
+// Enter applies a dialog, unless it only confirms an IME composition.
+function submitOnEnter(e: KeyboardEvent, apply: () => void): void {
+    if (e.isComposing) return;
+    e.preventDefault();
+    apply();
 }
 
 // Refresh toolbar pressed-state and the table context from the current selection.
@@ -1086,7 +1103,8 @@ function onSelectionChange(): void {
 onMounted(() => {
     if (!editable.value) return;
     editable.value.innerHTML = clean(props.modelValue);
-    isEmpty.value = computeEmpty();
+    lastValue = props.modelValue;
+    isEmpty.value = showsPlaceholder();
     document.addEventListener("selectionchange", onSelectionChange);
 });
 
@@ -1095,17 +1113,18 @@ onBeforeUnmount(() => {
 });
 
 // Apply external value changes (form reset, edit load) without stomping the
-// caret: our own emits make modelValue === innerHTML, so this is a no-op then.
+// caret: the editor's own values are skipped.
 watch(
     () => props.modelValue,
     (val) => {
         const el = editable.value;
-        if (el && val !== el.innerHTML) {
+        if (el && val !== lastValue && val !== el.innerHTML) {
             el.innerHTML = clean(val);
             savedRange = null;
             currentCell.value = null;
-            isEmpty.value = computeEmpty();
+            isEmpty.value = showsPlaceholder();
         }
+        lastValue = val;
     },
 );
 </script>
@@ -1208,7 +1227,7 @@ watch(
                         type="url"
                         :aria-label="labels.linkPrompt"
                         placeholder="https://"
-                        @keydown.enter.prevent="confirmLink"
+                        @keydown.enter="submitOnEnter($event, confirmLink)"
                     />
                 </NFormField>
                 <NButton
@@ -1258,7 +1277,7 @@ watch(
                         type="url"
                         :aria-label="labels.imageUrl"
                         placeholder="https://"
-                        @keydown.enter.prevent="confirmImage"
+                        @keydown.enter="submitOnEnter($event, confirmImage)"
                     />
                 </NFormField>
                 <NButton
@@ -1275,7 +1294,7 @@ watch(
                     <NInput
                         v-model="imageAlt"
                         :aria-label="labels.imageAlt"
-                        @keydown.enter.prevent="confirmImage"
+                        @keydown.enter="submitOnEnter($event, confirmImage)"
                     />
                 </NFormField>
                 <NFormField tag="div" :label="labels.imageWidth">
@@ -1283,7 +1302,7 @@ watch(
                         v-model="imageWidth"
                         inputmode="numeric"
                         :aria-label="labels.imageWidth"
-                        @keydown.enter.prevent="confirmImage"
+                        @keydown.enter="submitOnEnter($event, confirmImage)"
                     />
                 </NFormField>
             </div>
@@ -1320,7 +1339,7 @@ watch(
                             v-model="tableRows"
                             type="number"
                             :aria-label="labels.tableRows"
-                            @keydown.enter.prevent="confirmTable"
+                            @keydown.enter="submitOnEnter($event, confirmTable)"
                         />
                     </NFormField>
                     <NFormField tag="div" :label="labels.tableCols">
@@ -1328,7 +1347,7 @@ watch(
                             v-model="tableCols"
                             type="number"
                             :aria-label="labels.tableCols"
-                            @keydown.enter.prevent="confirmTable"
+                            @keydown.enter="submitOnEnter($event, confirmTable)"
                         />
                     </NFormField>
                 </div>
@@ -1364,6 +1383,10 @@ watch(
 .n-rte--error {
     border-color: var(--danger);
     border-width: 1.5px;
+}
+.n-rte--error:focus-within {
+    border-color: var(--danger);
+    box-shadow: 0 0 0 2px var(--danger);
 }
 .n-rte--disabled {
     background: var(--surface-3);
@@ -1412,7 +1435,7 @@ watch(
 }
 .n-rte__btn.is-active {
     background: var(--accent-soft);
-    color: var(--accent);
+    color: var(--accent-ink);
 }
 .n-rte__btn:disabled {
     color: var(--text-3);
@@ -1421,7 +1444,7 @@ watch(
 }
 
 .n-rte__btn--danger:hover {
-    background: var(--danger-soft, var(--surface-3));
+    background: var(--danger-bg);
     color: var(--danger);
 }
 

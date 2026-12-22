@@ -38,7 +38,7 @@ const liveRole = computed(
 <template>
     <div class="n-alert" :class="'n-alert--' + tone" :role="liveRole">
         <span class="n-alert__icon" aria-hidden="true"
-            ><NIcon :name="icon || DEFAULT_ICON[tone]" :size="18"
+            ><NIcon :name="icon || DEFAULT_ICON[tone]" :size="16"
         /></span>
         <div class="n-alert__body">
             <b v-if="title">{{ title }}</b> <slot />
@@ -57,9 +57,12 @@ const liveRole = computed(
     line-height: 1.5;
     color: var(--text-2);
 }
+/* one text line tall, so the glyph sits on the middle of the first line */
 .n-alert__icon {
     flex: none;
-    margin-top: 1px;
+    display: inline-flex;
+    align-items: center;
+    height: 1.5em;
 }
 .n-alert b {
     font-weight: 700;

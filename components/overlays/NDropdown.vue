@@ -10,12 +10,18 @@ import {
     type PropType,
 } from "vue";
 import NIcon from "../primitives/NIcon.vue";
-import { useFloating } from "../../composables/useFloating.ts";
+import {
+    useFloating,
+    eventWithin,
+    tabFromPopup,
+} from "../../composables/useFloating.ts";
+import { useDismiss } from "../../composables/useDismiss.ts";
 
 // NDropdown — WAI-ARIA menu button. Trigger goes in the default slot (receives
 // { open }). Emits `select` with the chosen item; that item's action?.() also runs.
 // items: [{ label, icon?, danger?, divider?, selected?, action? }]. align: left | right.
-// Keyboard: ↓/Enter/Space open & focus first item; ↑/↓/Home/End move; Esc/Tab close.
+// Keyboard: ↓/Enter/Space open & focus first item; ↑/↓/Home/End move; Esc closes;
+// Tab closes and moves on from the trigger.
 type DropdownAlign = "left" | "right";
 
 interface DropdownItem {
@@ -81,18 +87,20 @@ function menuItems(): HTMLElement[] {
           )
         : [];
 }
-function focusItem(i: number): void {
+function focusItem(i: number, options?: FocusOptions): void {
     const items = menuItems();
-    if (items.length) items[(i + items.length) % items.length].focus();
+    if (items.length) items[(i + items.length) % items.length].focus(options);
 }
 
 function openMenu(focusFirst: boolean): void {
+    // The control itself, not activeElement: some browsers do not focus a
+    // button on click, which would lose the place to return to.
+    const wrapper = triggerEl.value;
     triggerReturnEl =
-        document.activeElement instanceof HTMLElement
-            ? document.activeElement
-            : null;
+        wrapper?.querySelector<HTMLElement>("button, a[href], [role=button]") ??
+        wrapper;
     open.value = true;
-    if (focusFirst) nextTick(() => focusItem(0));
+    if (focusFirst) nextTick(() => focusItem(0, { preventScroll: true }));
 }
 function closeMenu(returnFocus: boolean): void {
     open.value = false;
@@ -143,6 +151,10 @@ function onMenuKeydown(e: KeyboardEvent): void {
             closeMenu(true);
             break;
         case "Tab":
+            // The menu lives at the end of the document: continue from the
+            // trigger instead.
+            if (triggerReturnEl)
+                tabFromPopup(e, triggerReturnEl, menuEl.value);
             closeMenu(false);
             break;
     }
@@ -155,22 +167,22 @@ function pick(item: DropdownItem): void {
     emit("select", item);
 }
 
+// Capture phase: a `@click.stop` around another trigger must not leave two
+// menus open.
 function onDocClick(e: MouseEvent): void {
-    const target = e.target;
-    if (!(target instanceof Node)) return;
-    if (
-        root.value &&
-        !root.value.contains(target) &&
-        !menuEl.value?.contains(target)
-    )
-        closeMenu(false);
+    if (eventWithin(e, root.value) || eventWithin(e, menuEl.value)) return;
+    closeMenu(false);
 }
 // Only watch for outside clicks while the menu is open.
 watch(open, (isOpen) => {
-    if (isOpen) document.addEventListener("click", onDocClick);
-    else document.removeEventListener("click", onDocClick);
+    if (isOpen) document.addEventListener("click", onDocClick, true);
+    else document.removeEventListener("click", onDocClick, true);
 });
-onBeforeUnmount(() => document.removeEventListener("click", onDocClick));
+onBeforeUnmount(() =>
+    document.removeEventListener("click", onDocClick, true),
+);
+// Escape with focus elsewhere must close the menu, not the dialog under it.
+useDismiss(open, () => closeMenu(true));
 </script>
 
 <template>
@@ -250,9 +262,9 @@ onBeforeUnmount(() => document.removeEventListener("click", onDocClick));
     cursor: pointer;
 }
 .n-dd__menu {
+    box-sizing: border-box;
     overflow-y: auto;
-    position: absolute;
-    top: calc(100% + 6px);
+    position: fixed;
     min-width: 184px;
     z-index: 1200;
     padding: 6px;
@@ -261,12 +273,7 @@ onBeforeUnmount(() => document.removeEventListener("click", onDocClick));
     border-radius: 12px;
     box-shadow: var(--shadow-lg);
 }
-.n-dd__menu.align-left {
-    left: 0;
-}
-.n-dd__menu.align-right {
-    right: 0;
-}
+
 .n-dd__item {
     display: flex;
     align-items: center;
@@ -314,9 +321,10 @@ onBeforeUnmount(() => document.removeEventListener("click", onDocClick));
     width: 15px;
     height: 15px;
     border-radius: 5px;
+    box-sizing: border-box;
     border: 1.6px solid var(--accent);
     background: var(--accent);
-    color: #fff;
+    color: var(--accent-on);
     opacity: 0;
     transition: opacity 0.15s;
 }

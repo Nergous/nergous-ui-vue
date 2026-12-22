@@ -12,15 +12,19 @@ import {
 import NIcon from "../primitives/NIcon.vue";
 import NCheckbox from "./NCheckbox.vue";
 import { useFormField } from "../../composables/useFormField.ts";
-import { useFloating } from "../../composables/useFloating.ts";
+import { useFloating, tabFromPopup } from "../../composables/useFloating.ts";
 import { useDismiss } from "../../composables/useDismiss.ts";
 import { useLabels } from "../../composables/useLocale.ts";
+import { focusableWithin } from "../../composables/useFocusTrap.ts";
 
 // NMultiSelect — select-like button with a panel of checkboxes; v-model is an
 // array of values kept in options order. Every tick updates v-model right away,
 // so a filtered list can reload while the panel stays open. Closed, the button
 // shows the placeholder, the chosen label, or "First +N"; it is highlighted
-// while anything is chosen. `search` adds a field for long option lists.
+// while anything is chosen. `search` adds a field for long option lists. Values
+// missing from `options` (still loading, filtered on the server) are kept.
+// `size` (`sm` | `md` | `lg`) matches NInput and NButton. The button is as wide
+// as its longest summary, so ticking a box does not resize it.
 // Typical use: list filters where values of one filter combine with OR.
 type MultiValue = string | number;
 
@@ -52,6 +56,7 @@ const props = defineProps({
     clearLabel: { type: String, default: undefined },
     error: { type: Boolean, default: false },
     disabled: { type: Boolean, default: false },
+    size: { type: String as PropType<"sm" | "md" | "lg">, default: "md" },
 });
 const emit = defineEmits<{ "update:modelValue": [value: MultiValue[]] }>();
 // Labels: prop → provided locale (useLocale) → English default.
@@ -92,6 +97,11 @@ const summary = computed(() => {
     const first = labelOf(values[0]);
     return values.length === 1 ? first : first + " +" + (values.length - 1);
 });
+// Every summary the button can show; an invisible copy reserves the widest one.
+const sizer = computed(() => {
+    const more = props.options.length > 1 ? " +" + (props.options.length - 1) : "";
+    return [lbl.value.placeholder, ...props.options.map((o) => o.label + more)].join("\n");
+});
 const visible = computed(() => {
     const term = query.value.trim().toLocaleLowerCase();
     return term
@@ -107,14 +117,25 @@ const ariaLabel = computed(() =>
 );
 
 function toggle(value: MultiValue, on: boolean): void {
-    const next = on
-        ? props.options
-              .map((o) => o.value)
-              .filter((v) => v === value || props.modelValue.includes(v))
-        : props.modelValue.filter((v) => v !== value);
-    emit("update:modelValue", next);
+    if (!on) {
+        emit("update:modelValue", props.modelValue.filter((v) => v !== value));
+        return;
+    }
+    const known = props.options.map((o) => o.value);
+    emit("update:modelValue", [
+        ...known.filter((v) => v === value || props.modelValue.includes(v)),
+        // Chosen values that the current list does not offer stay chosen.
+        ...props.modelValue.filter((v) => !known.includes(v)),
+    ]);
+}
+function focusFirst(): void {
+    panel.value
+        ?.querySelector<HTMLElement>("input, [role='checkbox']:not(:disabled)")
+        ?.focus({ preventScroll: true });
 }
 function clear(): void {
+    // The button disappears with the selection: keep the focus in the panel.
+    focusFirst();
     emit("update:modelValue", []);
 }
 
@@ -124,12 +145,26 @@ async function show(): Promise<void> {
     query.value = "";
     await nextTick();
     await nextTick();
-    panel.value?.querySelector<HTMLElement>("input, [role='checkbox']")?.focus();
+    focusFirst();
 }
 function close(returnFocus = false): void {
     if (!open.value) return;
     open.value = false;
-    if (returnFocus) trigger.value?.focus();
+    if (returnFocus) trigger.value?.focus({ preventScroll: true });
+}
+
+// The panel is teleported, so Tab past either end continues from the button.
+function onPanelKeydown(e: KeyboardEvent): void {
+    if (e.key !== "Tab" || !trigger.value) return;
+    const items = focusableWithin(panel.value);
+    const index = items.indexOf(e.target as HTMLElement);
+    if (e.shiftKey && index === 0) {
+        e.preventDefault();
+        close(true);
+    } else if (!e.shiftKey && index === items.length - 1) {
+        tabFromPopup(e, trigger.value, panel.value);
+        close();
+    }
 }
 
 const inside = (node: unknown): boolean =>
@@ -167,6 +202,7 @@ onBeforeUnmount(() =>
             ref="trigger"
             type="button"
             class="n-ms__control"
+            :class="'n-ms__control--' + size"
             aria-haspopup="true"
             :aria-expanded="open"
             :aria-controls="open ? panelId : undefined"
@@ -178,7 +214,9 @@ onBeforeUnmount(() =>
             v-bind="controlAttrs"
             @click="open ? close() : show()"
         >
-            <span :id="valueId" class="n-ms__value">{{ summary }}</span>
+            <span class="n-ms__value" :data-sizer="sizer">
+                <span :id="valueId" class="n-ms__value-text">{{ summary }}</span>
+            </span>
             <NIcon
                 name="chevron-down"
                 :size="16"
@@ -198,6 +236,7 @@ onBeforeUnmount(() =>
                 :aria-labelledby="!label ? field?.labelledby.value || undefined : undefined"
                 :style="floating.style.value"
                 @focusout="onFocusOut"
+                @keydown="onPanelKeydown"
             >
                 <div v-if="search" class="n-ms__search-wrap">
                     <NIcon name="search" :size="15" class="n-ms__search-icon" />
@@ -242,6 +281,7 @@ onBeforeUnmount(() =>
     position: relative;
     display: inline-flex;
     min-width: 0;
+    max-width: 100%;
 }
 .n-ms__control {
     display: flex;
@@ -282,13 +322,42 @@ onBeforeUnmount(() =>
     border-color: var(--danger);
     border-width: 1.5px;
 }
+.n-ms.error .n-ms__control:focus-visible {
+    outline-color: var(--danger);
+}
+.n-ms__control.n-ms__control--sm {
+    height: 32px;
+    border-radius: var(--radius-sm);
+    font-size: 12.5px;
+}
+.n-ms__control.n-ms__control--lg {
+    height: calc(var(--control-h) + 6px);
+    font-size: calc(var(--fs) + 0.5px);
+}
 .n-ms__value {
     flex: 1;
     min-width: 0;
     overflow: hidden;
     text-align: left;
-    text-overflow: ellipsis;
     white-space: nowrap;
+}
+/* The text takes the reserved width instead of defining it. */
+.n-ms__value-text {
+    display: block;
+    width: 0;
+    min-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.n-ms__value::after {
+    content: attr(data-sizer);
+    content: attr(data-sizer) / "";
+    display: block;
+    max-width: 32ch;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    white-space: pre;
 }
 .n-ms__chev {
     flex: none;

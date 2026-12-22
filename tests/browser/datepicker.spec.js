@@ -17,6 +17,9 @@ test.beforeEach(async ({ context, page }) => {
     page.on("pageerror", (error) => {
         throw error;
     });
+    // Empty pickers open on the current month: pin "today" for the assertions.
+    // The clock must keep running: with a frozen Date.now() Vue ignores events.
+    await page.clock.setSystemTime(new Date("2026-10-06T12:00:00"));
     await page.goto("/?mode=datepicker");
     await page.waitForFunction(() => !!window.audit);
 });
@@ -167,7 +170,7 @@ test("time, month and year pickers emit their native formats", async ({ page }) 
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("Enter");
     const year = await value(page, "year");
-    expect(Number(year)).toBe(new Date().getFullYear() + 1);
+    expect(Number(year)).toBe(2027);
 });
 
 test("clear button and disabled state", async ({ page }) => {

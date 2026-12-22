@@ -1,14 +1,22 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, useId, watch, type PropType } from "vue";
 import NIcon from "../primitives/NIcon.vue";
-import { useFloating } from "../../composables/useFloating.ts";
+import {
+    useFloating,
+    eventWithin,
+    tabFromPopup,
+    TAB_EXIT,
+} from "../../composables/useFloating.ts";
 import { useDismiss } from "../../composables/useDismiss.ts";
+import { focusableWithin } from "../../composables/useFocusTrap.ts";
 
 // NPopover — a toolbar button that opens a small non-modal panel under it
 // (column picker, export options, quick settings). The default slot is the panel
 // and receives { close }. Closes on an outside click, Escape (topmost overlay
 // first, focus returns to the button) or via close(). The panel is teleported
-// like NSelect/NDropdown, so it is not clipped by scrolling containers.
+// like NSelect/NDropdown, so it is not clipped by scrolling containers; popups
+// opened from inside it (selects, date picker) count as inside. Tab moves from
+// the button into the panel and back out to the button's neighbours.
 const props = defineProps({
     /** Visible button text. */
     label: { type: String, default: "" },
@@ -44,23 +52,53 @@ function toggle(): void {
     open.value = !open.value;
 }
 
+// The panel sits at the end of the document, so Tab is bridged by hand.
+function onToggleKeydown(e: KeyboardEvent): void {
+    if (e.key !== "Tab" || e.shiftKey || !open.value) return;
+    const first = focusableWithin(panel.value)[0];
+    if (!first) return;
+    e.preventDefault();
+    first.focus();
+}
+function leavePanel(e: KeyboardEvent): void {
+    if (!toggleEl.value) return;
+    if (e.shiftKey) {
+        e.preventDefault();
+        toggleEl.value.focus();
+    } else {
+        tabFromPopup(e, toggleEl.value, panel.value);
+        close();
+    }
+}
+function onPanelKeydown(e: KeyboardEvent): void {
+    if (e.key !== "Tab") return;
+    const items = focusableWithin(panel.value);
+    const edge = e.shiftKey ? items[0] : items[items.length - 1];
+    if (e.target === edge) leavePanel(e);
+}
+// Tab from a popup opened by the first or last control of the panel.
+function onTabExit(e: Event): void {
+    leavePanel((e as CustomEvent<KeyboardEvent>).detail);
+}
+
+// Capture phase: a `@click.stop` around another control must not keep us open.
 function onDocClick(e: MouseEvent): void {
-    const t = e.target;
-    if (!(t instanceof Node)) return;
-    if (root.value?.contains(t) || panel.value?.contains(t)) return;
+    if (eventWithin(e, root.value) || eventWithin(e, panel.value)) return;
     close();
 }
 watch(open, (isOpen) => {
     emit("update:open", isOpen);
-    if (isOpen) document.addEventListener("click", onDocClick);
-    else document.removeEventListener("click", onDocClick);
+    if (isOpen) document.addEventListener("click", onDocClick, true);
+    else document.removeEventListener("click", onDocClick, true);
 });
 watch(
     () => props.disabled,
     (disabled) => disabled && close(),
 );
 useDismiss(open, () => close(true));
-onBeforeUnmount(() => document.removeEventListener("click", onDocClick));
+onBeforeUnmount(() =>
+    document.removeEventListener("click", onDocClick, true),
+);
 defineExpose({ close });
 </script>
 
@@ -74,30 +112,39 @@ defineExpose({ close });
             :aria-controls="open ? panelId : undefined"
             :disabled="disabled"
             @click="toggle"
+            @keydown="onToggleKeydown"
         >
             <NIcon v-if="icon" :name="icon" :size="16" />
             <slot name="label">{{ label }}</slot>
             <NIcon
                 name="chevron-down"
-                :size="14"
+                :size="16"
                 class="n-pop__chev"
                 :class="{ 'n-pop__chev--open': open }"
             />
         </button>
         <Teleport :to="floating.target.value">
-            <Transition name="n-pop-fade">
-                <div
-                    v-if="open"
-                    :id="panelId"
-                    ref="panel"
-                    class="n-pop__panel"
-                    :style="floating.style.value"
-                >
-                    <div class="n-pop__body" :style="width ? { minWidth: width } : undefined">
-                        <slot :close="close" />
+            <!-- Popups opened from the panel are teleported next to it. The
+                 wrapper keeps their nodes from being the panel's siblings:
+                 closing would otherwise insert Vue's placeholder before a node
+                 that has just been removed with the panel. -->
+            <div class="n-pop__layer">
+                <Transition name="n-pop-fade">
+                    <div
+                        v-if="open"
+                        :id="panelId"
+                        ref="panel"
+                        class="n-pop__panel"
+                        :style="floating.style.value"
+                        @keydown="onPanelKeydown"
+                        v-on="{ [TAB_EXIT]: onTabExit }"
+                    >
+                        <div class="n-pop__body" :style="width ? { minWidth: width } : undefined">
+                            <slot :close="close" />
+                        </div>
                     </div>
-                </div>
-            </Transition>
+                </Transition>
+            </div>
         </Teleport>
     </div>
 </template>
@@ -106,6 +153,9 @@ defineExpose({ close });
 .n-pop {
     position: relative;
     display: inline-flex;
+}
+.n-pop__layer {
+    display: contents;
 }
 .n-pop__toggle {
     display: inline-flex;

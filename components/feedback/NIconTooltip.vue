@@ -137,9 +137,14 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .n-itip {
+    box-sizing: border-box;
     position: fixed;
     z-index: 3000;
-    max-width: 260px;
+    /* Size to the text: otherwise a fixed box near the right edge shrinks to the
+       room left of the viewport and wraps word by word before it is moved in. */
+    width: max-content;
+    max-width: min(260px, calc(100vw - 16px));
+    overflow-wrap: anywhere;
     padding: 5px 9px;
     border-radius: 7px;
     background: var(--text);

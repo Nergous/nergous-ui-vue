@@ -15,12 +15,16 @@ import {
 import NIcon from "../primitives/NIcon.vue";
 import { useFormField } from "../../composables/useFormField.ts";
 import { useFloating } from "../../composables/useFloating.ts";
+import { useDismiss } from "../../composables/useDismiss.ts";
+import { scrollWithin } from "../../utils/dom.ts";
 
 // NSelect — custom listbox styled to the design system (replaces the native
 // <select> popup, which can't be themed cross-browser).
 // v-model holds the chosen value; pass choices via :options.
 // options: [{ value, label, disabled? }]. `placeholder` shows when the value
-// matches no option. Keyboard: ↑/↓ move, Enter/Space select, Esc close, Home/End.
+// matches no option. `size` (`sm` | `md` | `lg`) matches NInput and NButton.
+// The control is as wide as its longest label, so choosing does not resize it.
+// Keyboard: ↑/↓ move, Enter/Space select, Esc close, Home/End.
 type SelectValue = string | number;
 
 interface SelectOption {
@@ -43,6 +47,7 @@ const props = defineProps({
     placeholder: { type: String, default: undefined },
     error: { type: Boolean, default: false },
     disabled: { type: Boolean, default: false },
+    size: { type: String as PropType<"sm" | "md" | "lg">, default: "md" },
 });
 // Labels: prop → provided locale (useLocale) → English default.
 const lbl = useLabels(props, {
@@ -74,8 +79,9 @@ const optId = (index: number): string => `${sid}-opt-${index}`;
 
 const open = ref(false);
 const root = ref<HTMLElement | null>(null);
+const control = ref<HTMLButtonElement | null>(null);
 const popup = ref<HTMLElement | null>(null);
-const floating = useFloating(root, popup, open);
+const floating = useFloating(root, popup, open, { matchWidth: false });
 const optionEls = ref<HTMLElement[]>([]);
 const activeIndex = ref(-1);
 
@@ -84,6 +90,10 @@ const selected = computed(
 );
 const displayLabel = computed(() =>
     selected.value ? selected.value.label : lbl.value.placeholder,
+);
+// Every text the control can show; an invisible copy reserves the widest one.
+const sizer = computed(() =>
+    [lbl.value.placeholder, ...props.options.map((o) => o.label)].join("\n"),
 );
 
 const setOptionRef =
@@ -110,8 +120,9 @@ function nextEnabled(from: number, dir: number): number {
     return from;
 }
 
+// Scrolls the list only; scrollIntoView() would also move the page.
 function scrollActiveIntoView(): void {
-    optionEls.value[activeIndex.value]?.scrollIntoView({ block: "nearest" });
+    scrollWithin(popup.value, optionEls.value[activeIndex.value]);
 }
 
 function openMenu(): void {
@@ -144,7 +155,15 @@ function selectOption(opt: SelectOption | undefined): void {
     if (props.disabled || !opt || opt.disabled) return;
     if (opt.value !== props.modelValue) emit("update:modelValue", opt.value);
     closeMenu();
+    control.value?.focus({ preventScroll: true });
 }
+
+// Escape also closes the list when focus is not on the control, before it
+// reaches a surrounding modal or drawer.
+useDismiss(open, () => {
+    closeMenu();
+    control.value?.focus({ preventScroll: true });
+});
 
 function onOptionHover(index: number, option: SelectOption): void {
     if (!option.disabled) activeIndex.value = index;
@@ -214,8 +233,9 @@ watch(
 watch(
     () => props.options,
     () => {
-        optionEls.value = [];
-        if (open.value)
+        // Keep the highlighted row when the parent passes an equal new list.
+        const current = props.options[activeIndex.value];
+        if (open.value && (!current || current.disabled))
             activeIndex.value = props.options.findIndex((o) => !o.disabled);
     },
     { deep: true },
@@ -230,9 +250,10 @@ watch(
         v-bind="rootAttrs"
     >
         <button
+            ref="control"
             type="button"
             class="n-select__control"
-            :class="{ placeholder: !selected }"
+            :class="['n-select__control--' + size, { placeholder: !selected }]"
             role="combobox"
             aria-haspopup="listbox"
             :aria-expanded="open"
@@ -249,7 +270,9 @@ watch(
             @keydown="onKeydown"
             v-bind="controlAttrs"
         >
-            <span class="n-select__value">{{ displayLabel }}</span>
+            <span class="n-select__value" :data-sizer="sizer">
+                <span class="n-select__value-text">{{ displayLabel }}</span>
+            </span>
             <NIcon name="chevron-down" :size="16" class="n-select__chev" />
         </button>
 
@@ -263,6 +286,7 @@ watch(
                     class="n-select__list"
                     role="listbox"
                     :aria-label="displayLabel"
+                    @mousedown.prevent
                 >
                     <li
                         v-for="(opt, i) in options"
@@ -299,6 +323,7 @@ watch(
 .n-select {
     position: relative;
     display: inline-flex;
+    max-width: 100%;
 }
 .n-select__control {
     display: inline-flex;
@@ -332,6 +357,20 @@ watch(
     border-color: var(--danger);
     border-width: 1.5px;
 }
+.n-select.error.open .n-select__control,
+.n-select.error .n-select__control:focus-visible {
+    border-color: var(--danger);
+    box-shadow: 0 0 0 2px var(--danger);
+}
+.n-select__control.n-select__control--sm {
+    height: 32px;
+    border-radius: var(--radius-sm);
+    font-size: 12.5px;
+}
+.n-select__control.n-select__control--lg {
+    height: calc(var(--control-h) + 6px);
+    font-size: calc(var(--fs) + 0.5px);
+}
 .n-select__control:disabled {
     background: var(--surface-3);
     color: var(--text-3);
@@ -343,10 +382,29 @@ watch(
 }
 .n-select__value {
     flex: 1;
+    min-width: 0;
     text-align: left;
     white-space: nowrap;
     overflow: hidden;
+}
+/* The text takes the reserved width instead of defining it. */
+.n-select__value-text {
+    display: block;
+    width: 0;
+    min-width: 100%;
+    overflow: hidden;
     text-overflow: ellipsis;
+}
+.n-select__value::after {
+    content: attr(data-sizer);
+    content: attr(data-sizer) / "";
+    display: block;
+    max-width: 32ch;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    white-space: pre;
+    font-weight: 600;
 }
 .n-select__chev {
     flex: none;
@@ -363,8 +421,6 @@ watch(
     z-index: 1200;
     margin: 0;
     padding: 6px;
-    min-width: 100%;
-    max-width: 100%;
     box-sizing: border-box;
     max-height: 280px;
     overflow-y: auto;
@@ -386,13 +442,16 @@ watch(
     cursor: pointer;
     user-select: none;
 }
+/* The list grows with its labels up to this measure, then they wrap. */
 .n-select__opt-label {
     flex: 1;
     min-width: 0;
+    max-width: 48ch;
     white-space: normal;
     overflow-wrap: anywhere;
 }
 .n-select__opt-check {
+    margin-left: auto;
     flex: none;
     display: flex;
     align-items: center;

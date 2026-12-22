@@ -45,10 +45,11 @@ defineEmits(["toggle"]);
 
 <style scoped>
 .n-tb {
+    box-sizing: border-box;
     position: sticky;
     top: 0;
     z-index: 20;
-    height: 68px;
+    height: var(--header-h, 68px);
     flex: none;
     display: flex;
     align-items: center;
@@ -93,6 +94,8 @@ defineEmits(["toggle"]);
     font-size: 16px;
     letter-spacing: -0.02em;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     color: var(--text);
 }
 .n-tb__sub {

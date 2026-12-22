@@ -15,7 +15,8 @@ export function useDismiss(
     const id = {};
 
     function onKeydown(event: KeyboardEvent): void {
-        if (event.key !== "Escape") return;
+        // Escape that cancels an IME composition belongs to the field.
+        if (event.key !== "Escape" || event.isComposing) return;
         if (event.defaultPrevented) return;
         if (dismissStack[dismissStack.length - 1] !== id) return;
         event.preventDefault();

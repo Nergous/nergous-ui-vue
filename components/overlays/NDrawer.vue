@@ -114,6 +114,7 @@ useDismiss(() => props.modelValue, close);
     box-shadow: var(--shadow-lg);
 }
 .n-drawer__head {
+    flex: none;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -165,6 +166,7 @@ useDismiss(() => props.modelValue, close);
 }
 .n-drawer__body {
     flex: 1;
+    min-height: 0;
     overflow-y: auto;
     padding: 22px 20px;
     display: flex;
@@ -173,6 +175,8 @@ useDismiss(() => props.modelValue, close);
     color: var(--text);
 }
 .n-drawer__foot {
+    flex: none;
+    flex-wrap: wrap;
     display: flex;
     gap: 10px;
     padding: 16px 20px;

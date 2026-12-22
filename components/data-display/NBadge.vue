@@ -67,6 +67,8 @@ if (import.meta.env.DEV && props.size === "sm" && props.tone !== "neutral") {
     font-size: 12px;
     font-weight: 700;
     line-height: 1;
+    /* the height is fixed: a wrapped label would spill out of the chip */
+    white-space: nowrap;
 }
 .n-badge--pill {
     border-radius: 999px;

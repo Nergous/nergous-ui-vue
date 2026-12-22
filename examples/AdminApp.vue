@@ -1,6 +1,6 @@
 <script setup>
 // Full admin demo — drop into a fresh Vite Vue project as App.vue.
-import { ref, computed } from "vue";
+import { ref, computed, watch } from "vue";
 import {
     NSidebar,
     NTopbar,
@@ -169,6 +169,9 @@ const members = ref([
 ]);
 const search = ref("");
 const selected = ref([]);
+// v-model:page — a new search starts from the first page again.
+const page = ref(1);
+watch(search, () => (page.value = 1));
 const filtered = computed(() => {
     const q = search.value.trim().toLowerCase();
     return q
@@ -297,7 +300,7 @@ function onFiles(files) {
 </script>
 
 <template>
-    <div class="cobalt-reset admin">
+    <div class="nergous-ui-vue-reset admin">
         <NToaster region-label="Уведомления" dismiss-label="Закрыть" />
         <NCommandPalette
             v-model="cmdOpen"
@@ -406,6 +409,7 @@ function onFiles(files) {
                         :rows="filtered"
                         selectable
                         v-model:selected="selected"
+                        v-model:page="page"
                         :page-size="6"
                         :selection-label="(n) => `${n} выбрано`"
                         clear-label="Снять выделение"

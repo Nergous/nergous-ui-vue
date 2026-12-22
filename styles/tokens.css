@@ -88,6 +88,8 @@
 }
 
 :root {
+    /* Native scrollbars, form-control chrome and spinners follow the theme. */
+    color-scheme: light;
     /* Surfaces */
     --bg: #f3f4f7;
     --surface: #ffffff;
@@ -110,14 +112,14 @@
     /* Accent text on --accent-soft (active nav/option/badge). Darker than --accent
        so 11–13.5px text clears AA (4.5:1) on the soft tint, which --accent does not. */
     --accent-ink: #0052cc;
-    /* Semantic */
-    --ok: #15a34a;
+    /* Semantic — each tone clears AA (4.5:1) as small text on its own -bg tint. */
+    --ok: #0f7a37;
     --ok-bg: #e9f6ee;
-    --warn: #b8700a;
+    --warn: #965a00;
     --warn-bg: #fbf0dc;
     --danger: #b91c1c;
     --danger-bg: #fdecec;
-    --info: #2563eb;
+    --info: #1f5fdc;
     --info-bg: #e9effd;
     /* Elevation */
     --shadow-sm: 0 1px 2px rgba(16, 18, 29, 0.05);
@@ -146,6 +148,8 @@
     --surface-glass: rgba(255, 255, 255, 0.78);
     /* Control sizing (density) — default tracks the canonical design (40px) */
     --control-h: 40px;
+    /* Shared by the sidebar brand block and the topbar so their borders align */
+    --header-h: 68px;
     --row-h: 56px;
     --row-pad: 14px; /* vertical padding for feed/table/matrix rows */
     /* KPI / stat-card sizing (density-scaled) — comfortable baseline */
@@ -181,6 +185,7 @@
 }
 
 [data-theme="dark"] {
+    color-scheme: dark;
     --bg: #0b0d12;
     --surface: #14161d;
     --surface-2: #191c24;
@@ -192,7 +197,8 @@
     --text-2: #9aa1ad;
     --text-3: #8b93a1;
     --accent: #0066ff;
-    --accent-h: #3384ff;
+    /* Darker on hover: white button text on a lighter blue fell to 3.6:1. */
+    --accent-h: #0057db;
     --accent-soft: #102a4d;
     --accent-on: #ffffff;
     --accent-ink: #6aa6ff;

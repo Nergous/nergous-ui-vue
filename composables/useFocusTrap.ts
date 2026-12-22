@@ -99,7 +99,12 @@ export function useFocusTrap(containerRef: FocusTarget, isActive: ActiveSource) 
         const container = resolve(containerRef);
         if (!container) return;
 
-        const items = focusableWithin(container);
+        const own = focusableWithin(container);
+        // Toasts stay above the overlay, so their buttons join the Tab cycle.
+        const outside = Array.from(
+            document.querySelectorAll<HTMLElement>("[data-overlay-persistent]"),
+        ).flatMap((el) => (container.contains(el) ? [] : focusableWithin(el)));
+        const items = [...own, ...outside];
         if (!items.length) {
             // nothing focusable: keep focus on the container itself
             e.preventDefault();
@@ -107,18 +112,22 @@ export function useFocusTrap(containerRef: FocusTarget, isActive: ActiveSource) 
             return;
         }
 
-        const first = items[0];
-        const last = items[items.length - 1];
-        const current = document.activeElement;
-        const inside = container.contains(current);
-        if (e.shiftKey) {
-            if (current === first || !inside) {
-                e.preventDefault();
-                last.focus();
-            }
-        } else if (current === last || !inside) {
+        const current = document.activeElement as HTMLElement;
+        const step = e.shiftKey ? -1 : 1;
+        const move = (index: number) => {
             e.preventDefault();
-            first.focus();
+            items[(index + items.length) % items.length].focus();
+        };
+        const inExtra = outside.includes(current);
+        if (!inExtra && !container.contains(current)) {
+            move(e.shiftKey ? -1 : 0);
+            return;
+        }
+        // Inside the container the browser order works until its edge.
+        const edge = e.shiftKey ? own[0] : own[own.length - 1];
+        if (inExtra || current === edge || !own.length) {
+            const at = items.indexOf(current);
+            move(at === -1 ? (e.shiftKey ? -1 : 0) : at + step);
         }
     }
 

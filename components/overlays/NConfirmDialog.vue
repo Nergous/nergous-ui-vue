@@ -7,7 +7,8 @@ import { useLabels } from "../../composables/useLocale.ts";
 // button (danger styling for destructive actions). v-model controls open state;
 // `confirm` fires on the confirm button, `cancel` on any dismissal. The dialog
 // stays open while the app works; close it (v-model) when the action finishes,
-// and pass `loading` meanwhile. Pair with useConfirm() for state and payload.
+// and pass `loading` meanwhile: the dialog then cannot be dismissed. Pair with
+// useConfirm() for state and payload.
 // The confirm button carries data-enter-submit, so installEnterSubmit() lets
 // Enter confirm.
 const props = defineProps({
@@ -47,6 +48,7 @@ function onClose(): void {
         :title="lbl.title"
         :width="width"
         :close-label="closeLabel"
+        :dismissible="!loading"
         @update:model-value="update"
         @close="onClose"
     >

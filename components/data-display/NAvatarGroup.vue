@@ -20,8 +20,8 @@ const overlap = computed(() => "-" + Math.round(props.size * 0.35) + "px");
 <template>
     <div class="n-avatar-group">
         <NAvatar
-            v-for="n in shown"
-            :key="n"
+            v-for="(n, i) in shown"
+            :key="i + ':' + n"
             :name="n"
             :alt="n"
             :size="size"
@@ -31,7 +31,9 @@ const overlap = computed(() => "-" + Math.round(props.size * 0.35) + "px");
         <span
             v-if="extra"
             class="n-avatar-group__more"
+            role="img"
             :title="hidden.join(', ')"
+            :aria-label="'+' + extra + ': ' + hidden.join(', ')"
             :style="{
                 width: size + 'px',
                 height: size + 'px',
@@ -55,6 +57,8 @@ const overlap = computed(() => "-" + Math.round(props.size * 0.35) + "px");
     margin-left: v-bind(overlap);
 }
 .n-avatar-group__more {
+    box-sizing: border-box;
+    flex: none;
     display: inline-flex;
     align-items: center;
     justify-content: center;

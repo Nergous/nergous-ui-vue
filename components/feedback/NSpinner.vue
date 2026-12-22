@@ -26,6 +26,7 @@ defineProps({
 
 <style scoped>
 .n-spinner {
+    box-sizing: border-box;
     display: inline-block;
     border-style: solid;
     border-color: currentColor;

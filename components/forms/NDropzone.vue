@@ -103,6 +103,8 @@ function onPick(e: Event): void {
 
 <style scoped>
 .n-dz {
+    /* Anchors the hidden input, so focusing it never scrolls elsewhere. */
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;

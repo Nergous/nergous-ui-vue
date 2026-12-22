@@ -44,7 +44,9 @@ const tipId = useId();
     position: absolute;
     z-index: 1200;
     pointer-events: none;
-    white-space: nowrap;
+    box-sizing: border-box;
+    width: max-content;
+    max-width: 260px;
     padding: 6px 9px;
     border-radius: 8px;
     background: var(--surface);
@@ -53,16 +55,28 @@ const tipId = useId();
     font-size: 12.5px;
     font-weight: 600;
     box-shadow: var(--shadow-md);
+    /* Not rendered until shown: an invisible bubble still made scrollbars at
+       the right edge and inside scrolling tables. aria-describedby still reads it. */
+    display: none;
     opacity: 0;
     transform: scale(0.96);
     transition:
         opacity 0.14s,
-        transform 0.14s;
+        transform 0.14s,
+        display 0.14s allow-discrete;
 }
 .n-tip:hover .n-tip__bubble,
 .n-tip:focus-visible .n-tip__bubble {
+    display: block;
     opacity: 1;
     transform: scale(1);
+}
+@starting-style {
+    .n-tip:hover .n-tip__bubble,
+    .n-tip:focus-visible .n-tip__bubble {
+        opacity: 0;
+        transform: scale(0.96);
+    }
 }
 .n-tip--top .n-tip__bubble {
     bottom: calc(100% + 7px);
@@ -87,8 +101,10 @@ const tipId = useId();
 /* Keep the fade, drop the scale, for users who ask for reduced motion. */
 @media (prefers-reduced-motion: reduce) {
     .n-tip__bubble {
-        transform: none;
-        transition: opacity 0.14s;
+        transform: none !important;
+        transition:
+            opacity 0.14s,
+            display 0.14s allow-discrete;
     }
 }
 </style>

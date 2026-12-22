@@ -25,7 +25,37 @@ import {
     NSidebar,
     NDatePicker,
     type MessagesInput,
+    NAlert,
+    NProgress,
+    NActivityRow,
+    useLabels,
+    ICON_NAMES,
 } from "nergous-ui-vue";
+const tablePaging: InstanceType<typeof NDataTable>["$props"] = {
+    page: 2,
+    pageSize: 10,
+    loading: true,
+    loadingText: "Loading rows",
+    "onUpdate:page": (page) => page.toFixed(0),
+};
+const badAlert: InstanceType<typeof NAlert>["$props"] = {
+    // @ts-expect-error alerts have no accent tone
+    tone: "accent",
+};
+const badProgress: InstanceType<typeof NProgress>["$props"] = {
+    // @ts-expect-error progress has no info tone
+    tone: "info",
+};
+const badActivity: InstanceType<typeof NActivityRow>["$props"] = {
+    // @ts-expect-error activity rows have no neutral tone
+    tone: "neutral",
+};
+const labels = useLabels({} as { emptyText?: string }, {
+    emptyText: "table.empty",
+});
+const emptyLabel: string = labels.value.emptyText;
+const iconName: string | undefined = ICON_NAMES[0];
+void [tablePaging, badAlert, badProgress, badActivity, emptyLabel, iconName];
 const button: InstanceType<typeof NButton>["$props"] = {
     variant: "primary",
     loading: true,

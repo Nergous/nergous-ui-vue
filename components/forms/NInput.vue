@@ -3,6 +3,7 @@ import { useLabels } from "../../composables/useLocale.ts";
 import { computed, ref, type PropType } from "vue";
 import NIcon from "../primitives/NIcon.vue";
 import { useFormField } from "../../composables/useFormField.ts";
+import { useTextDraft } from "../../composables/useTextDraft.ts";
 
 type InputValue = string | number;
 type InputSize = "sm" | "md" | "lg";
@@ -55,24 +56,27 @@ const effectiveType = computed(() =>
 // holds the right JS type: number/range -> Number; everything else (incl. date,
 // which emits an ISO "2026-06-24" string) stays a string. Mirrors Vue's
 // built-in .number — empty input stays an empty string.
-function onInput(e: Event) {
-    const target = e.target
-    if (!(target instanceof HTMLInputElement)) return
-
-    let value = target.value;
-
-    if (props.modelModifiers.trim) value = value.trim();
+function cast(raw: string): InputValue {
+    const value = props.modelModifiers.trim ? raw.trim() : raw;
     if (
         props.modelModifiers.number ||
         props.type === "number" ||
         props.type === "range"
     ) {
         const n = Number.parseFloat(value);
-        emit("update:modelValue", Number.isNaN(n) ? value : n)
-        return
+        return Number.isNaN(n) ? value : n;
     }
+    return value;
+}
 
-    emit("update:modelValue", value);
+// While typing, the field keeps the typed text even though the model holds the
+// cast value; change/blur show the model again (like native v-model).
+const draft = useTextDraft<InputValue>(() => props.modelValue, cast);
+
+function onInput(e: Event) {
+    const target = e.target;
+    if (!(target instanceof HTMLInputElement)) return;
+    emit("update:modelValue", draft.type(target.value));
 }
 
 defineOptions({
@@ -92,7 +96,7 @@ defineOptions({
             class="n-input"
             :class="['n-input--' + size, { 'n-input--error': invalid }]"
             :type="effectiveType"
-            :value="modelValue"
+            :value="draft.display.value"
             :placeholder="placeholder"
             :disabled="disabled"
             v-bind="$attrs"
@@ -101,6 +105,8 @@ defineOptions({
             :aria-labelledby="field?.labelledby.value || undefined"
             :aria-describedby="field?.describedBy.value || undefined"
             @input="onInput"
+            @change="draft.reset"
+            @blur="draft.reset"
         />
         <button
             v-if="isPassword"
@@ -131,6 +137,7 @@ defineOptions({
     pointer-events: none;
 }
 .n-input {
+    box-sizing: border-box;
     width: 100%;
     height: var(--control-h);
     padding: 0 12px;
@@ -177,11 +184,13 @@ defineOptions({
     cursor: not-allowed;
 }
 .n-input--lg {
-    height: 44px;
-    border-radius: 11px;
+    height: calc(var(--control-h) + 6px);
+    font-size: calc(var(--fs) + 0.5px);
 }
 .n-input--sm {
     height: 32px;
+    border-radius: var(--radius-sm);
+    font-size: 12.5px;
 }
 .n-input::placeholder {
     color: var(--text-3);
@@ -193,6 +202,10 @@ defineOptions({
 .n-input--error {
     border-color: var(--danger);
     border-width: 1.5px;
+}
+.n-input--error:focus {
+    border-color: var(--danger);
+    box-shadow: 0 0 0 2px var(--danger);
 }
 .n-input:disabled {
     background: var(--surface-3);

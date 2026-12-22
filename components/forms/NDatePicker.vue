@@ -46,7 +46,10 @@ import {
 // dates). Keyboard in the grid: arrows, Home/End, PageUp/PageDown (+Shift for a
 // year), Enter/Space pick, Esc closes. Locale and first weekday come from the
 // locale provider unless passed as props. Attributes other than class/style go
-// to the text input.
+// to the text input. `size` (`sm` | `md` | `lg`) matches NInput and NButton.
+// Text that cannot be read leaves the value alone: the field turns invalid,
+// Enter does not submit, the input gets a custom validity message and
+// `update:invalid` (v-model:invalid) tells the form about it.
 type View = "days" | "months" | "years";
 
 const props = defineProps({
@@ -72,8 +75,12 @@ const props = defineProps({
     minuteStep: { type: Number, default: 1 },
     // "HH:mm" used when a datetime gets its first date; "" → the current time.
     defaultTime: { type: String, default: "" },
+    size: { type: String as PropType<"sm" | "md" | "lg">, default: "md" },
 });
-const emit = defineEmits<{ "update:modelValue": [value: string] }>();
+const emit = defineEmits<{
+    "update:modelValue": [value: string];
+    "update:invalid": [invalid: boolean];
+}>();
 
 const lbl = useLabels(props, {
     locale: "datePicker.locale",
@@ -94,6 +101,18 @@ const field = useFormField();
 const badInput = ref(false);
 const invalid = computed(
     () => props.error || badInput.value || !!field?.invalid.value,
+);
+const badId = useId();
+const inputAttrs = computed(() =>
+    badInput.value
+        ? { ...controlAttrs.value, title: t.value["datePicker.invalid"] }
+        : controlAttrs.value,
+);
+const describedBy = computed(
+    () =>
+        [field?.describedBy.value, badInput.value ? badId : ""]
+            .filter(Boolean)
+            .join(" ") || undefined,
 );
 
 const hasCalendar = computed(() => props.type !== "time");
@@ -152,6 +171,16 @@ function commitDraft(): void {
     setValue(formatValue(props.type, parts));
 }
 
+// The browser, the parent form and assistive tech learn about unreadable text.
+watch(
+    badInput,
+    (bad) => {
+        inputEl.value?.setCustomValidity(bad ? t.value["datePicker.invalid"] : "");
+        emit("update:invalid", bad);
+    },
+    { flush: "post" },
+);
+
 function onInput(e: Event): void {
     const target = e.target;
     if (!(target instanceof HTMLInputElement)) return;
@@ -167,14 +196,16 @@ function onInput(e: Event): void {
 }
 
 function onInputKeydown(e: KeyboardEvent): void {
+    if (e.isComposing) return;
     if (e.key === "ArrowDown") {
         e.preventDefault();
         openPopup(true);
     } else if (e.key === "Enter") {
         // With the popup open Enter only applies the text; closed, it is left to
-        // the page (installEnterSubmit), as with a native field.
-        if (open.value) e.preventDefault();
+        // the page (installEnterSubmit), as with a native field. Unreadable
+        // text never submits: the form would send the previous value.
         commitDraft();
+        if (open.value || badInput.value) e.preventDefault();
         closePopup();
     }
 }
@@ -185,7 +216,9 @@ const root = ref<HTMLElement | null>(null);
 const inputEl = ref<HTMLInputElement | null>(null);
 const popup = ref<HTMLElement | null>(null);
 const minutesEl = ref<HTMLInputElement | null>(null);
-const floating = useFloating(root, popup, open, {
+// The popup hangs from the field itself, not from the error text under it.
+const control = ref<HTMLElement | null>(null);
+const floating = useFloating(control, popup, open, {
     matchWidth: false,
     contentWidth: true,
     maxHeight: 520,
@@ -255,7 +288,7 @@ function openPopup(focusInside = false): void {
 function closePopup(returnFocus = false): void {
     if (!open.value) return;
     open.value = false;
-    if (returnFocus) inputEl.value?.focus();
+    if (returnFocus) inputEl.value?.focus({ preventScroll: true });
 }
 
 function togglePopup(): void {
@@ -291,25 +324,27 @@ function onDocClick(e: MouseEvent): void {
 function onFocusOut(e: FocusEvent): void {
     if (open.value && e.relatedTarget && !isInside(e.relatedTarget)) closePopup();
 }
-// Tab cycles inside the popup.
-function onPopupKeydown(e: KeyboardEvent): void {
+// Tab cycles inside the popup. Handled on window capture: inside a modal the
+// focus trap (document capture) would otherwise move focus out first.
+function onPopupTab(e: KeyboardEvent): void {
     if (e.key !== "Tab" || !popup.value) return;
+    if (!(e.target instanceof HTMLElement) || !popup.value.contains(e.target)) return;
     const items = focusableWithin(popup.value);
-    if (!items.length) return;
-    const first = items[0];
-    const last = items[items.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-    }
+    const edge = e.shiftKey ? items[0] : items[items.length - 1];
+    if (e.target !== edge) return;
+    e.preventDefault();
+    e.stopPropagation();
+    (e.shiftKey ? items[items.length - 1] : items[0]).focus();
 }
 
+function unlisten(): void {
+    document.removeEventListener("click", onDocClick);
+    window.removeEventListener("keydown", onPopupTab, true);
+}
 watch(open, (isOpen) => {
-    if (isOpen) document.addEventListener("click", onDocClick);
-    else document.removeEventListener("click", onDocClick);
+    if (!isOpen) return unlisten();
+    document.addEventListener("click", onDocClick);
+    window.addEventListener("keydown", onPopupTab, true);
 });
 watch(
     () => props.disabled,
@@ -320,7 +355,10 @@ watch(current, (p) => {
     if (p && hasTime.value) time.value = { h: p.h, i: p.i };
 });
 useDismiss(open, () => closePopup(true));
-onBeforeUnmount(() => document.removeEventListener("click", onDocClick));
+onBeforeUnmount(() => {
+    if (typeof window !== "undefined") unlisten();
+    if (badInput.value) emit("update:invalid", false);
+});
 
 // ---- calendar views -------------------------------------------------------
 const capitalize = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
@@ -478,6 +516,13 @@ function setTime(h: number, i: number): void {
 }
 
 function onSpinKeydown(e: KeyboardEvent, part: "h" | "i"): void {
+    if (e.isComposing) return;
+    // Enter only applies the typed digits; it never submits from the popup.
+    if (e.key === "Enter") {
+        e.preventDefault();
+        onSpinChange(e, part);
+        return;
+    }
     const step = part === "h" ? 1 : Math.max(1, props.minuteStep);
     const { h, i } = time.value;
     let next: number | null = null;
@@ -525,6 +570,12 @@ function pickNow(): void {
     setValue(formatValue(props.type, now()));
     closePopup(true);
 }
+function clearTyped(): void {
+    // The button disappears with the value: keep the focus in the field.
+    inputEl.value?.focus({ preventScroll: true });
+    editing.value = false;
+    setValue("");
+}
 function clearValue(): void {
     setValue("");
     closePopup(true);
@@ -542,48 +593,61 @@ const showClear = computed(
         v-bind="rootAttrs"
         @focusout="onFocusOut"
     >
-        <input
-            ref="inputEl"
-            class="n-dp__input"
-            :class="{ 'n-dp__input--error': invalid }"
-            type="text"
-            autocomplete="off"
-            :value="draft"
-            :placeholder="placeholderText"
-            :disabled="disabled"
-            v-bind="controlAttrs"
-            :aria-invalid="invalid || undefined"
-            :aria-required="field?.required.value || undefined"
-            :aria-labelledby="field?.labelledby.value || undefined"
-            :aria-describedby="field?.describedBy.value || undefined"
-            @input="onInput"
-            @change="commitDraft"
-            @blur="commitDraft"
-            @keydown="onInputKeydown"
-            @click="openPopup()"
-        />
-        <button
-            v-if="showClear"
-            type="button"
-            class="n-dp__btn n-dp__clear"
-            tabindex="-1"
-            :aria-label="t['datePicker.clear']"
-            @click="setValue('')"
-        >
-            <NIcon name="x" :size="14" />
-        </button>
-        <button
-            type="button"
-            class="n-dp__btn n-dp__toggle"
-            :aria-label="openLabel"
-            aria-haspopup="dialog"
-            :aria-expanded="open"
-            :aria-controls="open ? popupId : undefined"
-            :disabled="disabled"
-            @click="togglePopup"
-        >
-            <NIcon :name="type === 'time' ? 'clock' : 'calendar'" :size="16" />
-        </button>
+        <div ref="control" class="n-dp__control">
+            <input
+                ref="inputEl"
+                class="n-dp__input"
+                :class="['n-dp__input--' + size, { 'n-dp__input--error': invalid }]"
+                type="text"
+                autocomplete="off"
+                :value="draft"
+                :placeholder="placeholderText"
+                :disabled="disabled"
+                v-bind="inputAttrs"
+                :aria-invalid="invalid || undefined"
+                :aria-required="field?.required.value || undefined"
+                :aria-labelledby="field?.labelledby.value || undefined"
+                :aria-describedby="describedBy"
+                @input="onInput"
+                @change="commitDraft"
+                @blur="commitDraft"
+                @keydown="onInputKeydown"
+                @click="openPopup()"
+            />
+            <button
+                v-if="showClear"
+                type="button"
+                class="n-dp__btn n-dp__clear"
+                tabindex="-1"
+                :aria-label="t['datePicker.clear']"
+                @click="clearTyped"
+            >
+                <NIcon name="x" :size="14" />
+            </button>
+            <button
+                type="button"
+                class="n-dp__btn n-dp__toggle"
+                :aria-label="openLabel"
+                aria-haspopup="dialog"
+                :aria-expanded="open"
+                :aria-controls="open ? popupId : undefined"
+                :disabled="disabled"
+                @click="togglePopup"
+            >
+                <NIcon :name="type === 'time' ? 'clock' : 'calendar'" :size="16" />
+            </button>
+        </div>
+
+        <!-- aria-hidden keeps the text out of a wrapping <label>'s name; the
+             input still reads it as its description. A NFormField showing its
+             own error replaces it. -->
+        <span
+            v-if="badInput"
+            :id="badId"
+            class="n-dp__error"
+            aria-hidden="true"
+            :hidden="!!field?.invalid.value"
+        >{{ t["datePicker.invalid"] }}</span>
 
         <Teleport :to="floating.target.value">
             <Transition name="n-dp-pop">
@@ -595,7 +659,6 @@ const showClear = computed(
                     role="dialog"
                     :aria-label="openLabel"
                     :style="floating.style.value"
-                    @keydown="onPopupKeydown"
                     @focusout="onFocusOut"
                 >
                     <template v-if="hasCalendar">
@@ -851,10 +914,22 @@ const showClear = computed(
 
 <style scoped>
 .n-dp {
-    position: relative;
     display: block;
 }
+.n-dp__control {
+    position: relative;
+}
+.n-dp__error {
+    display: block;
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--danger);
+}
+.n-dp__error[hidden] {
+    display: none;
+}
 .n-dp__input {
+    box-sizing: border-box;
     width: 100%;
     height: var(--control-h);
     padding: 0 40px 0 12px;
@@ -882,6 +957,20 @@ const showClear = computed(
 .n-dp__input--error {
     border-color: var(--danger);
     border-width: 1.5px;
+}
+.n-dp__input--error:focus,
+.n-dp.open .n-dp__input--error {
+    border-color: var(--danger);
+    box-shadow: 0 0 0 2px var(--danger);
+}
+.n-dp__input--sm {
+    height: 32px;
+    border-radius: var(--radius-sm);
+    font-size: 12.5px;
+}
+.n-dp__input--lg {
+    height: calc(var(--control-h) + 6px);
+    font-size: calc(var(--fs) + 0.5px);
 }
 .n-dp__input:disabled {
     background: var(--surface-3);
@@ -1064,6 +1153,7 @@ button.n-dp__title:hover {
     margin-right: 4px;
 }
 .n-dp__spin {
+    box-sizing: border-box;
     width: 44px;
     height: 34px;
     border: 1px solid var(--border);

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useLabels } from "../../composables/useLocale.ts";
-import { ref, watch, type PropType } from "vue";
+import { onMounted, ref, watch, type PropType } from "vue";
 import NAnchorNav from "./NAnchorNav.vue";
 import { useScrollSpy } from "../../composables/useScrollSpy.ts";
 
@@ -55,9 +55,25 @@ const emit = defineEmits<{
 }>();
 
 const scrollEl = ref<HTMLElement | null>(null);
-const { active, scrollTo } = useScrollSpy(scrollEl, {
+const { active, scrollTo, recompute } = useScrollSpy(scrollEl, {
     offset: () => props.offset,
 });
+
+// Open at the section v-model names instead of overwriting it with the first.
+function restore(): void {
+    const match = props.sections.find((s) => s.value === props.modelValue);
+    if (match) scrollTo(match.value, "instant");
+    else recompute();
+}
+onMounted(restore);
+// Sections that arrive later (loaded data).
+watch(
+    () => props.sections.length,
+    (length, before) => {
+        if (length && !before) restore();
+    },
+    { flush: "post" },
+);
 
 // Spy reports the raw data-spy string; map it back to the original section
 // value (which may be a number) before bubbling it through v-model.
@@ -124,7 +140,7 @@ function onPick(value: SectionValue): void {
 <style scoped>
 .n-aform__card {
     display: grid;
-    grid-template-columns: 230px 1fr;
+    grid-template-columns: 230px minmax(0, 1fr);
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
@@ -197,7 +213,7 @@ function onPick(value: SectionValue): void {
 }
 @media (max-width: 640px) {
     .n-aform__card {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
     .n-aform__rail {
         border-right: none;

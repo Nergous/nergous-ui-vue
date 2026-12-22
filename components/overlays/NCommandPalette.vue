@@ -15,6 +15,7 @@ import { useFocusTrap } from "../../composables/useFocusTrap.ts";
 import { useScrollLock } from "../../composables/useScrollLock.ts";
 import { useDismiss } from "../../composables/useDismiss.ts";
 import { useInert } from "../../composables/useInert.ts";
+import { useBackdropClick } from "../../composables/useBackdropClick.ts";
 
 // NCommandPalette — ⌘K / Ctrl+K command launcher (modal combobox). v-model controls
 // open state. Emits `run` with the chosen command (its action?.() also runs) and
@@ -88,6 +89,7 @@ useDismiss(() => props.modelValue, close);
 function close(): void {
     emit("update:modelValue", false);
 }
+const backdrop = useBackdropClick(close);
 function run(command: CommandItem | undefined): void {
     if (!command) return;
     close();
@@ -120,14 +122,20 @@ watch([index, results], () =>
     }),
 );
 
+// A Latin layout is matched by the typed letter; any other (Cyrillic "л") by
+// the physical key.
+function isShortcut(e: KeyboardEvent): boolean {
+    if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return false;
+    const key = (e.key || "").toLowerCase();
+    return /^[a-z]$/.test(key) ? key === "k" : e.code === "KeyK";
+}
 function onKey(e: KeyboardEvent): void {
-    const k = (e.key || "").toLowerCase();
-    if (props.shortcut && (e.metaKey || e.ctrlKey) && k === "k") {
+    if (props.shortcut && !e.defaultPrevented && isShortcut(e)) {
         e.preventDefault();
-        emit("update:modelValue", !props.modelValue);
+        if (!e.repeat) emit("update:modelValue", !props.modelValue);
         return;
     }
-    if (!props.modelValue || !isTop()) return;
+    if (!props.modelValue || !isTop() || e.isComposing) return;
     // Escape is handled by useDismiss (topmost-overlay-only); arrows/Enter below.
     if (e.key === "ArrowDown") {
         e.preventDefault();
@@ -156,7 +164,9 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
                 ref="overlayEl"
                 :style="{ zIndex: layer }"
                 data-overlay
-                @click.self="close"
+                @pointerdown.capture="backdrop.onPointerdown"
+                @pointerup.capture="backdrop.onPointerup"
+                @click="backdrop.onClick"
             >
                 <div
                     ref="dialogEl"
@@ -242,6 +252,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
     display: flex;
     align-items: center;
     gap: 11px;
+    box-sizing: border-box;
     margin: 12px;
     padding: 0 12px;
     height: var(--control-h);
@@ -260,6 +271,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
 }
 .n-cmd__input {
     flex: 1;
+    min-width: 0;
     border: none;
     outline: none;
     background: transparent;
@@ -291,6 +303,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
     display: flex;
     align-items: center;
     gap: 12px;
+    box-sizing: border-box;
     width: 100%;
     padding: 10px 12px;
     border: none;
@@ -324,6 +337,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
 }
 .n-cmd__label {
     flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
     font-weight: 600;
     font-size: 14px;
 }

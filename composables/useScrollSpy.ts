@@ -7,7 +7,8 @@
 //     Section offsetTop must be relative to it (position: relative).
 //   scroller: "ancestor" — the page or nearest scrolling ancestor scrolls and the
 //     container is only the sections' root, so a long form keeps normal page flow.
-//     At the very bottom the last section wins, so short trailing ones activate.
+// In both, the last section wins at the very bottom, so short trailing ones
+// activate. A section picked with scrollTo() stays active until the user scrolls.
 //
 // Usage:
 //   const formEl = ref(null)
@@ -73,7 +74,7 @@ export function useScrollSpy(container: ScrollContainer, options: ScrollSpyOptio
      * A missing container or no qualifying sections leaves active unchanged.
      * @returns Nothing.
      */
-    function recompute() {
+    function update() {
         const c = getContainer();
         if (!c) return;
         const s = scrollEl(c);
@@ -90,14 +91,59 @@ export function useScrollSpy(container: ScrollContainer, options: ScrollSpyOptio
             }
         }
         if (
-            scroller === "ancestor" &&
             sections.length &&
+            top > 0 &&
             s.scrollHeight > s.clientHeight &&
-            s.scrollTop + s.clientHeight >= s.scrollHeight - 2
+            top + s.clientHeight >= s.scrollHeight - 2
         )
             current = sections[sections.length - 1].dataset.spy ?? current;
 
         if (current != null && current !== active.value) active.value = current;
+    }
+
+    // Destination of a scrollTo() in effect: its section stays active while the
+    // scroll runs through others and while it rests there.
+    let pin: { to: number; arrived: boolean } | null = null;
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
+
+    function release() {
+        clearTimeout(settleTimer);
+        pin = null;
+    }
+    const away = (to: number): boolean => {
+        const c = getContainer();
+        return !c || Math.abs(scrollEl(c).scrollTop - to) > 2;
+    };
+    // Scrolling stopped short of the destination: something else moved it.
+    function settle() {
+        if (!pin) return;
+        if (!away(pin.to)) {
+            pin.arrived = true;
+            return;
+        }
+        release();
+        update();
+    }
+    function onScroll() {
+        if (!pin) return update();
+        const off = away(pin.to);
+        if (!pin.arrived) {
+            clearTimeout(settleTimer);
+            if (off) settleTimer = setTimeout(settle, 200);
+            else pin.arrived = true;
+        } else if (off) {
+            release();
+            update();
+        }
+    }
+
+    /**
+     * Recompute the active section now, dropping a section held by scrollTo().
+     * @returns Nothing.
+     */
+    function recompute() {
+        release();
+        update();
     }
 
     /**
@@ -105,9 +151,10 @@ export function useScrollSpy(container: ScrollContainer, options: ScrollSpyOptio
      * A missing container/section does nothing; zero matches data-spy="0".
      * Scrolling is smooth unless reduced motion is requested.
      * @param value - Section identifier to convert to a string for matching.
+     * @param behavior - Overrides the scroll behavior, e.g. "instant" on mount.
      * @returns Nothing.
      */
-    function scrollTo(value: ScrollSpyValue) {
+    function scrollTo(value: ScrollSpyValue, behavior?: ScrollBehavior) {
         const c = getContainer();
         if (!c) return;
 
@@ -118,9 +165,13 @@ export function useScrollSpy(container: ScrollContainer, options: ScrollSpyOptio
         if (spy !== undefined) active.value = spy;
 
         const s = scrollEl(c);
+        const top = Math.max(0, sectionTop(el, s) - getOffset());
+        const to = Math.max(0, Math.min(top, s.scrollHeight - s.clientHeight));
+        release();
+        pin = { to, arrived: !away(to) };
         s.scrollTo({
-            top: Math.max(0, sectionTop(el, s) - getOffset()),
-            behavior: prefersReducedMotion() ? "auto" : "smooth",
+            top,
+            behavior: behavior ?? (prefersReducedMotion() ? "auto" : "smooth"),
         });
     }
 
@@ -128,8 +179,12 @@ export function useScrollSpy(container: ScrollContainer, options: ScrollSpyOptio
     // v-if), keeping at most one listener attached.
     let bound: HTMLElement | Window | null = null;
     let boundFor: HTMLElement | null = null;
+    // Any of these means the user took over the scrolling.
+    const TAKEOVER = ["wheel", "touchstart", "pointerdown", "keydown"];
     function unbind() {
-        bound?.removeEventListener("scroll", recompute);
+        release();
+        bound?.removeEventListener("scroll", onScroll);
+        for (const type of TAKEOVER) bound?.removeEventListener(type, release);
         bound = boundFor = null;
     }
     function bind() {
@@ -140,8 +195,10 @@ export function useScrollSpy(container: ScrollContainer, options: ScrollSpyOptio
         const s = scrollEl(c);
         bound = isPageScroller(s) ? window : s;
         boundFor = c;
-        bound.addEventListener("scroll", recompute, { passive: true });
-        recompute();
+        bound.addEventListener("scroll", onScroll, { passive: true });
+        for (const type of TAKEOVER)
+            bound.addEventListener(type, release, { passive: true });
+        update();
     }
 
     onMounted(bind);

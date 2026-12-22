@@ -17,7 +17,7 @@ type ButtonType = "button" | "submit" | "reset";
 const props = defineProps({
     /** Visual style: `primary` | `secondary` | `ghost` | `danger`. */
     variant: { type: String as PropType<ButtonVariant>, default: "primary" },
-    /** Size: `sm` | `md` | `lg`. `md` tracks density (`--control-h`). */
+    /** Size: `sm` | `md` | `lg`. `md` and `lg` track density (`--control-h`). */
     size: { type: String as PropType<ButtonSize>, default: "md" },
     /** Hover-tone for ghost/icon buttons: `''` | `accent` | `danger`. */
     tone: { type: String as PropType<ButtonTone>, default: "" },
@@ -95,6 +95,8 @@ if (
                 'n-btn--block': block,
                 'n-btn--icon': iconOnly,
                 'n-btn--badged': hasBadge,
+                'n-btn--busy': loading,
+                'n-btn--overlay': loading && !icon,
             },
             tone ? 'n-btn--tone-' + tone : '',
         ]"
@@ -106,9 +108,16 @@ if (
         @auxclick.capture="guardActivation"
         @keydown.capture="guardKey"
     >
-        <span v-if="loading" class="n-btn__spin" />
+        <!-- With an icon the spinner takes its place and size; without one it is
+             laid over the hidden label, so loading never changes the width. -->
+        <span
+            v-if="loading"
+            class="n-btn__spin"
+            :class="{ 'n-btn__spin--lg': size === 'lg' }"
+            aria-hidden="true"
+        />
         <NIcon v-else-if="icon" :name="icon" :size="size === 'lg' ? 18 : 16" />
-        <slot />
+        <span class="n-btn__content"><slot /></span>
         <span
             v-if="hasBadge"
             class="n-btn__badge"
@@ -120,6 +129,7 @@ if (
 
 <style scoped>
 .n-btn {
+    box-sizing: border-box;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -154,10 +164,9 @@ if (
     font-size: var(--fs);
 }
 .n-btn--lg {
-    height: 46px;
+    height: calc(var(--control-h) + 6px);
     padding: 0 20px;
-    font-size: 14.5px;
-    border-radius: 11px;
+    font-size: calc(var(--fs) + 0.5px);
 }
 /* icon-only — square sized to the control height */
 .n-btn--icon {
@@ -170,14 +179,14 @@ if (
     width: var(--control-h);
 }
 .n-btn--icon.n-btn--lg {
-    width: 46px;
+    width: calc(var(--control-h) + 6px);
 }
 .n-btn--primary {
     background: var(--accent);
     color: var(--accent-on);
     box-shadow: 0 2px 8px -2px var(--accent);
 }
-.n-btn--primary:hover:not(:disabled) {
+.n-btn--primary:hover:not(:disabled, [aria-disabled="true"]) {
     background: var(--accent-h);
 }
 .n-btn--secondary {
@@ -185,7 +194,7 @@ if (
     color: var(--text);
     border: 1px solid var(--border);
 }
-.n-btn--secondary:hover:not(:disabled) {
+.n-btn--secondary:hover:not(:disabled, [aria-disabled="true"]) {
     background: var(--surface-3);
     border-color: var(--text-3);
 }
@@ -193,15 +202,15 @@ if (
     background: transparent;
     color: var(--text-2);
 }
-.n-btn--ghost:hover:not(:disabled) {
+.n-btn--ghost:hover:not(:disabled, [aria-disabled="true"]) {
     background: var(--surface-3);
     color: var(--text);
 }
-.n-btn--ghost.n-btn--tone-accent:hover:not(:disabled) {
+.n-btn--ghost.n-btn--tone-accent:hover:not(:disabled, [aria-disabled="true"]) {
     background: var(--surface-3);
     color: var(--accent);
 }
-.n-btn--ghost.n-btn--tone-danger:hover:not(:disabled) {
+.n-btn--ghost.n-btn--tone-danger:hover:not(:disabled, [aria-disabled="true"]) {
     background: var(--danger-bg);
     color: var(--danger);
 }
@@ -216,14 +225,42 @@ if (
     cursor: not-allowed;
     box-shadow: none;
 }
+.n-btn__content {
+    display: contents;
+}
+/* Keeps the label's box (and accessible name) while the spinner covers it. */
+.n-btn--overlay .n-btn__content {
+    display: inline-flex;
+    align-items: center;
+    gap: inherit;
+    opacity: 0;
+}
+:where(.n-btn--overlay) {
+    position: relative;
+}
+.n-btn--overlay .n-btn__spin {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    margin: -8px 0 0 -8px;
+}
 .n-btn__spin {
-    width: 14px;
-    height: 14px;
+    box-sizing: border-box;
+    flex: none;
+    width: 16px;
+    height: 16px;
     border: 2px solid currentColor;
     border-top-color: transparent;
     border-radius: 50%;
     animation: n-spin 0.7s linear infinite;
     opacity: 0.55;
+}
+.n-btn__spin--lg {
+    width: 18px;
+    height: 18px;
+}
+.n-btn--overlay .n-btn__spin--lg {
+    margin: -9px 0 0 -9px;
 }
 @keyframes n-spin {
     to {

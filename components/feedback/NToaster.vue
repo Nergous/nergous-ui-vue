@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // NToaster — toast notifications container. Mount once near the app root;
 // push messages from anywhere via useToast() (success / error / warning / info).
+// Stays above modals and drawers, clickable and announced while they are open.
 // Labels: prop → provided locale (useLocale) → English default.
 import {
     useToast,
@@ -30,6 +31,46 @@ const ICONS = {
 // danger/warn announce assertively; ok/info politely (mirrors NAlert).
 const roleFor = (tone: ToastTone): "alert" | "status" =>
     tone === "danger" || tone === "warn" ? "alert" : "status";
+
+// Timers wait while the pointer or the focus is on the stack; leaving one must
+// not restart them while the other is still there.
+let hovered = false;
+let focused = false;
+function hold(): void {
+    if (hovered || focused) pauseAll();
+    else resumeAll();
+}
+function onHover(on: boolean): void {
+    hovered = on;
+    hold();
+}
+function onFocusin(): void {
+    focused = true;
+    hold();
+}
+function onFocusout(e: FocusEvent): void {
+    const host = e.currentTarget as HTMLElement;
+    if (e.relatedTarget instanceof Node && host.contains(e.relatedTarget))
+        return;
+    focused = false;
+    hold();
+}
+// The button disappears with its toast, and not every browser reports that.
+function onDismiss(id: number): void {
+    dismiss(id);
+    focused = false;
+    if (!toasts.length) hovered = false;
+    hold();
+}
+// A leaving toast is taken out of flow: keep it where it was. The stack is
+// anchored at the bottom, so the offset is measured from there.
+function pin(el: Element): void {
+    const toast = el as HTMLElement;
+    const host = toast.parentElement;
+    if (!host) return;
+    toast.style.bottom = `${host.offsetHeight - toast.offsetTop - toast.offsetHeight}px`;
+    toast.style.right = "0px";
+}
 </script>
 
 <template>
@@ -37,14 +78,15 @@ const roleFor = (tone: ToastTone): "alert" | "status" =>
         <div
             class="n-toaster"
             data-overlay
+            data-overlay-persistent
             role="region"
             :aria-label="lbl.regionLabel"
-            @mouseenter="pauseAll"
-            @mouseleave="resumeAll"
-            @focusin="pauseAll"
-            @focusout="resumeAll"
+            @mouseenter="onHover(true)"
+            @mouseleave="onHover(false)"
+            @focusin="onFocusin"
+            @focusout="onFocusout"
         >
-            <TransitionGroup name="n-toast">
+            <TransitionGroup name="n-toast" @before-leave="pin">
                 <div
                     v-for="t in toasts"
                     :key="t.id"
@@ -55,7 +97,7 @@ const roleFor = (tone: ToastTone): "alert" | "status" =>
                     ]"
                 >
                     <span class="n-toast__icon" aria-hidden="true"
-                        ><NIcon :name="ICONS[t.tone] || 'check'" :size="15"
+                        ><NIcon :name="ICONS[t.tone] || 'check'" :size="16"
                     /></span>
                     <div
                         class="n-toast__body"
@@ -70,8 +112,8 @@ const roleFor = (tone: ToastTone): "alert" | "status" =>
                     <button
                         type="button"
                         class="n-toast__x"
-                    :aria-label="lbl.dismissLabel"
-                        @click="dismiss(t.id)"
+                        :aria-label="lbl.dismissLabel"
+                        @click="onDismiss(t.id)"
                     >
                         <NIcon name="x" :size="14" />
                     </button>
@@ -84,9 +126,10 @@ const roleFor = (tone: ToastTone): "alert" | "status" =>
 <style scoped>
 .n-toaster {
     position: fixed;
-    right: 24px;
+    right: calc(24px + var(--n-scrollbar-width, 0px));
     bottom: 24px;
-    z-index: 1100;
+    /* Above the overlay stack (1300 upwards), below icon tooltips. */
+    z-index: 2000;
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -188,11 +231,18 @@ const roleFor = (tone: ToastTone): "alert" | "status" =>
     outline-offset: 2px;
 }
 .n-toast-enter-active {
-    transition: all 0.25s cubic-bezier(0.34, 1.3, 0.6, 1);
+    transition:
+        opacity 0.25s cubic-bezier(0.34, 1.3, 0.6, 1),
+        transform 0.25s cubic-bezier(0.34, 1.3, 0.6, 1);
 }
 .n-toast-leave-active {
-    transition: all 0.2s ease;
+    transition:
+        opacity 0.2s ease,
+        transform 0.2s ease;
     position: absolute;
+}
+.n-toast-move {
+    transition: transform 0.2s ease;
 }
 .n-toast-enter-from {
     opacity: 0;
@@ -207,6 +257,9 @@ const roleFor = (tone: ToastTone): "alert" | "status" =>
     .n-toast-enter-from,
     .n-toast-leave-to {
         transform: none;
+    }
+    .n-toast-move {
+        transition: none;
     }
 }
 </style>

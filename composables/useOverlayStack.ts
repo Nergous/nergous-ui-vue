@@ -46,6 +46,9 @@ function restore(el: HTMLElement) {
     }
 }
 
+// Body children that stay usable above any overlay (the toaster).
+const PERSISTENT = "data-overlay-persistent";
+
 function sync() {
     const top = stack.at(-1);
     stack.forEach((entry, i) => {
@@ -56,7 +59,11 @@ function sync() {
     for (const el of document.body.children) {
         if (!(el instanceof HTMLElement)) continue;
 
-        if (!top || roots.some((root) => el === root || el.contains(root))) {
+        if (
+            !top ||
+            el.hasAttribute(PERSISTENT) ||
+            roots.some((root) => el === root || el.contains(root))
+        ) {
             restore(el);
         } else {
             if (!inerted.has(el)) inerted.set(el, el.inert);

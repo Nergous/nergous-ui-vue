@@ -1,21 +1,28 @@
 <script setup lang="ts">
-import { useLabels } from "../../composables/useLocale.ts";
+import { useLabels, useMessages } from "../../composables/useLocale.ts";
 import {
     ref,
     computed,
     getCurrentInstance,
+    onBeforeUnmount,
+    onMounted,
     watch,
     type PropType,
 } from "vue";
 import NIcon from "../primitives/NIcon.vue";
 import NCheckbox from "../forms/NCheckbox.vue";
+import NSkeleton from "../feedback/NSkeleton.vue";
 import NPagination from "./NPagination.vue";
 
 // NDataTable — sortable, selectable data grid with optional client-side paging.
 // v-model:selected = picked row keys; emits row-click and sort-change.
+// v-model:page controls the client-side page (uncontrolled when omitted), so the
+// app can return to page 1 after changing filters. `loading` shows skeleton rows
+// (or dims the current ones) and keeps the page and the footer in place.
 // Server lists: pass `total` (rows matching the filters) and v-model:allMatching
 // to offer "select all N" once the whole page is picked; the app then sends its
 // filters instead of ids. `stacked` turns rows into label/value cards on phones.
+// The selection toolbar covers the header row, so picking a row never moves it.
 // Slots: #cell-<key> (custom cell), #bulk (selection toolbar), #empty (no-data view).
 // columns: [{ key, label, sortable?, width?, align? }]
 //
@@ -41,6 +48,12 @@ interface SortChange {
     dir: SortDirection;
 }
 
+// Skeleton rows shown while loading without client-side paging, and their cap.
+const SKELETON_ROWS = 5;
+const SKELETON_ROWS_MAX = 25;
+// Width of the stacked layout breakpoint; keep in sync with the media query below.
+const NARROW_QUERY = "(max-width: 640px)";
+
 const props = defineProps({
     columns: {
         type: Array as PropType<Column[]>,
@@ -57,6 +70,11 @@ const props = defineProps({
         default: () => [],
     },
     pageSize: { type: Number, default: 0 },
+    // Controlled client-side page (v-model:page); uncontrolled when omitted.
+    page: { type: Number, default: undefined },
+    // Rows are being fetched: skeleton (or dimmed) rows, page and footer kept.
+    loading: { type: Boolean, default: false },
+    loadingText: { type: String, default: undefined },
     hover: { type: Boolean, default: true },
     // Skip the internal client-side sort when the consumer sorts externally
     // (e.g. server-side via @sort-change); the header still shows the active arrow.
@@ -116,6 +134,7 @@ const props = defineProps({
 // Labels: prop → provided locale (useLocale) → English default.
 const lbl = useLabels(props, {
     emptyText: "table.empty",
+    loadingText: "table.loading",
     clearLabel: "table.clear",
     selectionLabel: "table.selection",
     rangeLabel: "table.range",
@@ -123,9 +142,11 @@ const lbl = useLabels(props, {
     selectRowLabel: "table.selectRow",
     selectAllMatchingLabel: "table.selectAllMatching",
 });
+const messages = useMessages();
 const emit = defineEmits<{
     "update:selected": [keys: TableValue[]];
     "update:allMatching": [value: boolean];
+    "update:page": [page: number];
     "row-click": [row: Row];
     "sort-change": [sort: SortChange];
 }>();
@@ -169,49 +190,94 @@ function ariaSort(
     return activeDir.value === "asc" ? "ascending" : "descending";
 }
 
+// Locale-aware text order ("ё" next to "е", "item9" before "item10"). The
+// dictionary's BCP 47 tag is the only locale the library knows about.
+const collator = computed(() =>
+    new Intl.Collator(messages.value["datePicker.locale"], {
+        numeric: true,
+        sensitivity: "base",
+    }),
+);
+
+// Numbers and plain decimal strings ("-5", "1.25") compare by value: a numeric
+// collator alone would put "-10" after "-5" and "1.25" after "1.5".
+const DECIMAL = /^\s*-?\d+(\.\d+)?\s*$/;
+function asNumber(value: unknown): number | null {
+    if (typeof value === "number") return value;
+    return typeof value === "string" && DECIMAL.test(value)
+        ? Number(value)
+        : null;
+}
+
 const sorted = computed<Row[]>(() => {
     if (props.manualSort || !activeKey.value) return props.rows;
     const dir = activeDir.value === "asc" ? 1 : -1;
+    const compareText = collator.value.compare;
     return [...props.rows].sort((a, b) => {
-        let x = a[activeKey.value] as string | number | null | undefined;
-        let y = b[activeKey.value] as string | number | null | undefined;
+        const x = a[activeKey.value] as string | number | null | undefined;
+        const y = b[activeKey.value] as string | number | null | undefined;
         // nullish values sort last regardless of direction
         if (x == null || y == null) {
             if (x == null && y == null) return 0;
             return x == null ? 1 : -1;
         }
-        const left =
-            typeof x === "string" || typeof y === "string"
-                ? String(x).toLowerCase()
-                : x;
-        const right =
-            typeof x === "string" || typeof y === "string"
-                ? String(y).toLowerCase()
-                : y;
-        return left < right ? -dir : left > right ? dir : 0;
+        const left = asNumber(x);
+        const right = asNumber(y);
+        if (left !== null && right !== null) return (left - right) * dir;
+        if (typeof x === "string" || typeof y === "string")
+            return compareText(String(x), String(y)) * dir;
+        return x < y ? -dir : x > y ? dir : 0;
     });
 });
 
-const page = ref(1);
-const pages = computed(() =>
+const internalPage = ref(1);
+const rowPages = computed(() =>
     props.pageSize > 0
         ? Math.max(1, Math.ceil(sorted.value.length / props.pageSize))
         : 1,
 );
+const requestedPage = computed(() => {
+    const value = props.page ?? internalPage.value;
+    return Number.isFinite(value) ? Math.max(1, Math.floor(value)) : 1;
+});
+// Page count of the last settled data: while loading, rows may be missing and
+// must neither move the user to page 1 nor shrink the pager.
+const settledPages = ref(1);
+const pages = computed(() =>
+    props.loading
+        ? Math.max(rowPages.value, settledPages.value, requestedPage.value)
+        : rowPages.value,
+);
+const currentPage = computed(() => Math.min(requestedPage.value, pages.value));
+
+function setPage(value: number): void {
+    internalPage.value = value;
+    if (value !== props.page) emit("update:page", value);
+}
+
+watch(
+    [rowPages, () => props.loading, () => props.page],
+    ([total, loading]) => {
+        if (loading) return;
+        settledPages.value = total;
+        // A controlled page survives an empty list: the data may not be there yet.
+        if (props.page !== undefined && !props.rows.length) return;
+        if (requestedPage.value > total) setPage(total);
+    },
+    { immediate: true },
+);
+
 const paged = computed(() => {
     if (props.pageSize <= 0) return sorted.value;
-    const p = Math.min(page.value, pages.value);
+    const p = Math.min(currentPage.value, rowPages.value);
     return sorted.value.slice(
         (p - 1) * props.pageSize,
         (p - 1) * props.pageSize + props.pageSize,
     );
 });
-watch(pages, (total) => {
-    page.value = Math.max(1, Math.min(page.value, total));
-});
 const rangeText = computed(() => {
     if (props.pageSize <= 0 || sorted.value.length === 0) return "";
-    const p = Math.min(page.value, pages.value);
+    const p = Math.min(currentPage.value, rowPages.value);
     const start = (p - 1) * props.pageSize;
     return lbl.value.rangeLabel(
         start + 1,
@@ -219,6 +285,13 @@ const rangeText = computed(() => {
         sorted.value.length,
     );
 });
+const skeletonRows = computed(() =>
+    !props.loading || paged.value.length
+        ? 0
+        : props.pageSize > 0
+          ? Math.min(props.pageSize, SKELETON_ROWS_MAX)
+          : SKELETON_ROWS,
+);
 
 function rowId(row: Row): TableValue {
     return row[props.rowKey] as TableValue;
@@ -237,6 +310,9 @@ const canSelectMatching = computed(
         !props.allMatching &&
         allSel.value &&
         props.total > props.selected.length,
+);
+const bulkVisible = computed(
+    () => props.selectable && (props.selected.length > 0 || props.allMatching),
 );
 
 function clearSelection(): void {
@@ -276,174 +352,283 @@ function toggleRow(row: Row): void {
         );
     else emit("update:selected", [...props.selected, id]);
 }
+
+// Stacked phone layout: the header row is screen-reader only there, so it must
+// not keep invisible focusable controls; a visible "select all" replaces it.
+const narrow = ref(false);
+const cards = computed(() => props.stacked && narrow.value);
+let narrowQuery: MediaQueryList | null = null;
+const syncNarrow = (): void => {
+    narrow.value = !!narrowQuery?.matches;
+};
+
+// The toolbar starts after the checkbox column, whose width the table decides.
+const checkHead = ref<HTMLElement | null>(null);
+const checkWidth = ref(0);
+let checkObserver: ResizeObserver | null = null;
+watch(
+    checkHead,
+    (el) => {
+        checkObserver?.disconnect();
+        checkWidth.value = el?.offsetWidth ?? 0;
+        if (!el || typeof ResizeObserver === "undefined") return;
+        checkObserver = new ResizeObserver(() => {
+            checkWidth.value = el.offsetWidth;
+        });
+        checkObserver.observe(el);
+    },
+    { flush: "post" },
+);
+
+onMounted(() => {
+    narrowQuery = window.matchMedia?.(NARROW_QUERY) ?? null;
+    narrowQuery?.addEventListener("change", syncNarrow);
+    syncNarrow();
+});
+onBeforeUnmount(() => {
+    narrowQuery?.removeEventListener("change", syncNarrow);
+    checkObserver?.disconnect();
+});
 </script>
 
 <template>
     <div class="n-table-wrap" :class="{ 'n-table-wrap--stacked': stacked }">
-        <!-- bulk bar -->
-        <div
-            v-if="selectable && (selected.length || allMatching)"
-            class="n-table__bulk"
-        >
-            <span class="n-table__bulk-count">{{
-                lbl.selectionLabel(selectionCount)
-            }}</span>
-            <button
-                v-if="canSelectMatching"
-                type="button"
-                class="n-table__bulk-all"
-                @click="emit('update:allMatching', true)"
+        <div class="n-table__main">
+            <!-- bulk bar: laid over the header row, so rows never move -->
+            <div
+                v-if="bulkVisible"
+                class="n-table__bulk"
+                :style="
+                    !cards && checkWidth
+                        ? { left: checkWidth + 'px' }
+                        : undefined
+                "
             >
-                {{ lbl.selectAllMatchingLabel(total) }}
-            </button>
-            <span class="n-table__bulk-sep" />
-            <slot
-                name="bulk"
-                :selected="selected"
-                :all-matching="allMatching"
-                :count="selectionCount"
-                :clear="clearSelection"
-            />
-            <div class="n-table__bulk-spacer" />
-            <button
-                type="button"
-                class="n-table__bulk-clear"
-                @click="clearSelection"
-            >
-                {{ lbl.clearLabel }}
-            </button>
-        </div>
+                <span class="n-table__bulk-count">{{
+                    lbl.selectionLabel(selectionCount)
+                }}</span>
+                <button
+                    v-if="canSelectMatching"
+                    type="button"
+                    class="n-table__bulk-all"
+                    @click="emit('update:allMatching', true)"
+                >
+                    {{ lbl.selectAllMatchingLabel(total) }}
+                </button>
+                <span class="n-table__bulk-sep" />
+                <slot
+                    name="bulk"
+                    :selected="selected"
+                    :all-matching="allMatching"
+                    :count="selectionCount"
+                    :clear="clearSelection"
+                />
+                <div class="n-table__bulk-spacer" />
+                <button
+                    type="button"
+                    class="n-table__bulk-clear"
+                    @click="clearSelection"
+                >
+                    {{ lbl.clearLabel }}
+                </button>
+            </div>
 
-        <div class="n-table-scroll">
-            <table class="n-table">
-                <thead>
-                    <tr>
-                        <th
-                            v-if="selectable"
-                            class="n-table__check"
-                            scope="col"
-                        >
-                            <NCheckbox
-                                :model-value="allSel"
-                                :indeterminate="someSel && !allSel"
-                                :aria-label="lbl.selectAllLabel"
-                                @update:model-value="toggleAll"
-                            />
-                        </th>
-                        <th
-                            v-for="col in columns"
-                            :key="col.key"
-                            scope="col"
-                            :style="{
-                                width: col.width,
-                                textAlign: col.align || 'left',
-                            }"
-                            :class="{ sortable: col.sortable }"
-                            :aria-sort="ariaSort(col)"
-                        >
-                            <button
-                                v-if="col.sortable"
-                                type="button"
-                                class="n-table__th n-table__sort"
-                                @click="toggleSort(col)"
+            <div v-if="selectable && cards" class="n-table__stack-head">
+                <NCheckbox
+                    :model-value="allSel"
+                    :indeterminate="someSel && !allSel"
+                    @update:model-value="toggleAll"
+                    >{{ lbl.selectAllLabel }}</NCheckbox
+                >
+            </div>
+
+            <div class="n-table-scroll">
+                <table class="n-table" :aria-busy="loading || undefined">
+                    <thead>
+                        <tr>
+                            <th
+                                v-if="selectable"
+                                ref="checkHead"
+                                class="n-table__check"
+                                scope="col"
                             >
-                                {{ col.label }}
-                                <NIcon
-                                    v-if="activeKey === col.key"
-                                    :name="
-                                        activeDir === 'asc'
-                                            ? 'arrow-up'
-                                            : 'arrow-down'
-                                    "
-                                    :size="13"
+                                <NCheckbox
+                                    v-if="!cards"
+                                    :model-value="allSel"
+                                    :indeterminate="someSel && !allSel"
+                                    :aria-label="lbl.selectAllLabel"
+                                    @update:model-value="toggleAll"
                                 />
-                            </button>
-                            <span v-else class="n-table__th">{{
-                                col.label
-                            }}</span>
-                        </th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <tr
-                        v-for="row in paged"
-                        :key="rowId(row)"
-                        :class="[
-                            {
-                                on: isSel(row),
-                                hoverable: hover,
-                                interactive: rowInteractive,
-                            },
-                            rowClass ? rowClass(row) : null,
-                        ]"
-                        :role="rowInteractive ? 'button' : undefined"
-                        :tabindex="rowInteractive ? 0 : undefined"
-                        :aria-label="
-                            rowInteractive && rowLabel
-                                ? rowLabel(row)
-                                : undefined
-                        "
-                        @click="emit('row-click', row)"
-                        @keydown.enter.self.prevent="
-                            rowInteractive && emit('row-click', row)
-                        "
-                        @keydown.space.self.prevent="
-                            rowInteractive && emit('row-click', row)
-                        "
-                    >
-                        <td
-                            v-if="selectable"
-                            class="n-table__check"
-                            @click.stop
-                        >
-                            <NCheckbox
-                                :model-value="isSel(row)"
-                                :aria-label="lbl.selectRowLabel"
-                                @update:model-value="toggleRow(row)"
-                            />
-                        </td>
-                        <td
-                            v-for="col in columns"
-                            :key="col.key"
-                            :data-label="col.label"
-                            :style="{ textAlign: col.align || 'left' }"
-                        >
-                            <slot
-                                :name="'cell-' + col.key"
-                                :row="row"
-                                :value="row[col.key]"
-                                >{{ row[col.key] }}</slot
+                            </th>
+                            <th
+                                v-for="col in columns"
+                                :key="col.key"
+                                scope="col"
+                                :style="{
+                                    width: col.width,
+                                    textAlign: col.align || 'left',
+                                }"
+                                :class="{ sortable: col.sortable }"
+                                :aria-sort="ariaSort(col)"
                             >
-                        </td>
-                    </tr>
-                    <tr v-if="!paged.length" class="n-table__empty-row">
-                        <td :colspan="columns.length + (selectable ? 1 : 0)">
-                            <slot name="empty"
-                                ><div class="n-table__empty">
-                                    {{ lbl.emptyText }}
-                                </div></slot
+                                <!-- covered by the bulk bar: out of the Tab order -->
+                                <button
+                                    v-if="col.sortable && !cards"
+                                    type="button"
+                                    class="n-table__th n-table__sort"
+                                    :class="{
+                                        'n-table__sort--end':
+                                            col.align === 'right',
+                                    }"
+                                    :tabindex="bulkVisible ? -1 : undefined"
+                                    @click="toggleSort(col)"
+                                >
+                                    {{ col.label }}
+                                    <!-- always rendered: sorting never resizes columns -->
+                                    <NIcon
+                                        :name="
+                                            activeKey === col.key &&
+                                            activeDir === 'desc'
+                                                ? 'arrow-down'
+                                                : 'arrow-up'
+                                        "
+                                        :size="13"
+                                        class="n-table__sort-icon"
+                                        :class="{
+                                            'n-table__sort-icon--idle':
+                                                activeKey !== col.key,
+                                        }"
+                                    />
+                                </button>
+                                <span v-else class="n-table__th">{{
+                                    col.label
+                                }}</span>
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody :class="{ 'n-table__body--busy': loading }">
+                        <tr
+                            v-for="row in paged"
+                            :key="rowId(row)"
+                            :class="[
+                                {
+                                    on: isSel(row),
+                                    hoverable: hover,
+                                    interactive: rowInteractive,
+                                },
+                                rowClass ? rowClass(row) : null,
+                            ]"
+                            :role="rowInteractive ? 'button' : undefined"
+                            :tabindex="rowInteractive ? 0 : undefined"
+                            :aria-label="
+                                rowInteractive && rowLabel
+                                    ? rowLabel(row)
+                                    : undefined
+                            "
+                            @click="emit('row-click', row)"
+                            @keydown.enter.self.prevent="
+                                rowInteractive && emit('row-click', row)
+                            "
+                            @keydown.space.self.prevent="
+                                rowInteractive && emit('row-click', row)
+                            "
+                        >
+                            <td
+                                v-if="selectable"
+                                class="n-table__check"
+                                @click.stop
                             >
-                        </td>
-                    </tr>
-                </tbody>
-            </table>
+                                <NCheckbox
+                                    :model-value="isSel(row)"
+                                    :aria-label="lbl.selectRowLabel"
+                                    @update:model-value="toggleRow(row)"
+                                />
+                            </td>
+                            <td
+                                v-for="col in columns"
+                                :key="col.key"
+                                :data-label="col.label"
+                                :style="{ textAlign: col.align || 'left' }"
+                            >
+                                <!-- one box per cell: a single grid item in cards -->
+                                <div class="n-table__cell">
+                                    <slot
+                                        :name="'cell-' + col.key"
+                                        :row="row"
+                                        :value="row[col.key]"
+                                        >{{ row[col.key] }}</slot
+                                    >
+                                </div>
+                            </td>
+                        </tr>
+                        <tr
+                            v-for="n in skeletonRows"
+                            :key="'skeleton-' + n"
+                            class="n-table__skeleton-row"
+                            aria-hidden="true"
+                        >
+                            <td v-if="selectable" class="n-table__check">
+                                <NSkeleton width="20px" height="20px" />
+                            </td>
+                            <td
+                                v-for="col in columns"
+                                :key="col.key"
+                                :data-label="col.label"
+                            >
+                                <NSkeleton width="70%" />
+                            </td>
+                        </tr>
+                        <tr
+                            v-if="!paged.length && !loading"
+                            class="n-table__empty-row"
+                        >
+                            <td
+                                :colspan="columns.length + (selectable ? 1 : 0)"
+                            >
+                                <slot name="empty"
+                                    ><div class="n-table__empty">
+                                        {{ lbl.emptyText }}
+                                    </div></slot
+                                >
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
         </div>
 
-        <div v-if="pageSize > 0 && sorted.length" class="n-table__foot">
+        <span class="n-table__status" role="status">{{
+            loading ? lbl.loadingText : ""
+        }}</span>
+
+        <div
+            v-if="pageSize > 0 && (sorted.length || loading)"
+            class="n-table__foot"
+        >
             <span class="n-table__range">{{ rangeText }}</span>
-            <NPagination v-model:page="page" :pages="pages" />
+            <NPagination
+                :page="currentPage"
+                :pages="pages"
+                @update:page="setPage"
+            />
         </div>
     </div>
 </template>
 
 <style scoped>
 .n-table-wrap {
+    /* header row and the selection toolbar over it; fits a control in any density */
+    --n-table-head-h: max(46px, calc(var(--control-h) + 2px));
+    position: relative;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-sm);
     /* clip keeps rounded corners while allowing the inner X-scroll */
     overflow: hidden;
+}
+.n-table__main {
+    position: relative;
 }
 .n-table-scroll {
     overflow-x: auto;
@@ -454,7 +639,8 @@ function toggleRow(row: Row): void {
     font-size: var(--fs);
 }
 .n-table thead th {
-    height: 46px;
+    box-sizing: border-box;
+    height: var(--n-table-head-h);
     padding: 0 16px;
     background: var(--surface-2);
     border-bottom: 1px solid var(--border);
@@ -478,17 +664,25 @@ function toggleRow(row: Row): void {
     color: inherit;
     background: none;
     border: 0;
+    border-radius: 4px;
     padding: 0;
     margin: 0;
     cursor: pointer;
     user-select: none;
+}
+/* right-aligned columns: the arrow goes first, the text stays over the values */
+.n-table__sort--end {
+    flex-direction: row-reverse;
+}
+.n-table__sort-icon--idle {
+    visibility: hidden;
 }
 .n-table__sort:hover {
     color: var(--text-2);
 }
 .n-table__sort:focus-visible {
     outline: 2px solid var(--accent);
-    outline-offset: -2px;
+    outline-offset: 2px;
 }
 .n-table tbody td {
     min-height: var(--row-h);
@@ -514,8 +708,14 @@ function toggleRow(row: Row): void {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
 }
-.n-table tbody tr.on {
+/* selection outranks hover */
+.n-table tbody tr.on,
+.n-table tbody tr.on.hoverable:hover {
     background: var(--accent-soft);
+}
+.n-table tbody.n-table__body--busy {
+    opacity: 0.6;
+    pointer-events: none;
 }
 .n-table__check {
     width: 46px;
@@ -524,28 +724,55 @@ function toggleRow(row: Row): void {
 .n-table__check :deep(.n-check) {
     justify-content: center;
 }
+.n-table__check .n-skeleton {
+    margin: 0 auto;
+}
 .n-table__empty {
     padding: 48px 16px;
     text-align: center;
     color: var(--text-3);
     font-size: var(--fs);
 }
+.n-table__status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
 .n-table__foot {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
+    gap: var(--sp-2) var(--sp-3);
     padding: 12px 16px;
     font-size: 12.5px;
     color: var(--text-3);
 }
+/* One line of the header's height; long action lists scroll sideways instead of
+   wrapping over the first rows. */
 .n-table__bulk {
+    box-sizing: border-box;
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 52px;
+    z-index: 3;
     display: flex;
     align-items: center;
     gap: 12px;
     padding: 0 16px;
-    height: 50px;
+    height: var(--n-table-head-h);
+    overflow-x: auto;
+    overflow-y: hidden;
+    white-space: nowrap;
     background: var(--accent-soft);
-    border-bottom: 1px solid var(--border);
+}
+.n-table__bulk > :deep(*) {
+    flex: none;
 }
 .n-table__bulk-count {
     font-weight: 700;
@@ -558,7 +785,7 @@ function toggleRow(row: Row): void {
     height: 18px;
     background: var(--border-2);
 }
-.n-table__bulk-spacer {
+.n-table__bulk > .n-table__bulk-spacer {
     flex: 1;
 }
 .n-table__bulk-clear {
@@ -593,6 +820,15 @@ function toggleRow(row: Row): void {
     outline: 2px solid var(--accent);
     outline-offset: 1px;
 }
+.n-table__stack-head {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    height: var(--n-table-head-h);
+    padding: 0 16px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+}
 /* Stacked (phone) layout: each row becomes a card of label/value lines. Sorting
    is a desktop feature; the header row is kept for screen readers only. */
 @media (max-width: 640px) {
@@ -611,6 +847,7 @@ function toggleRow(row: Row): void {
         width: 100%;
     }
     .n-table-wrap--stacked .n-table tbody tr {
+        box-sizing: border-box;
         padding: 8px 0;
         border-bottom: 1px solid var(--border);
     }
@@ -647,11 +884,9 @@ function toggleRow(row: Row): void {
     .n-table-wrap--stacked .n-table tbody td:not([data-label])::before {
         content: none;
     }
-    .n-table-wrap--stacked .n-table__bulk {
-        flex-wrap: wrap;
-        height: auto;
-        min-height: 50px;
-        padding: 8px 16px;
+    /* the empty view keeps its own (centred) layout */
+    .n-table-wrap--stacked .n-table tbody tr.n-table__empty-row td {
+        display: block;
     }
 }
 </style>

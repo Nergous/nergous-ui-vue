@@ -2,12 +2,13 @@
 import { useLabels } from "../../composables/useLocale.ts";
 // NLightbox — fullscreen image viewer overlay. Dialog semantics with focus trap,
 // scroll lock and Escape/Arrow keys. Presentation-only: pass items + v-model:index.
-import { ref, watch, onUnmounted, type PropType } from "vue";
+import { ref, watch, nextTick, onUnmounted, type PropType } from "vue";
 import NIcon from "../primitives/NIcon.vue";
 import { useFocusTrap } from "../../composables/useFocusTrap.ts";
 import { useScrollLock } from "../../composables/useScrollLock.ts";
 import { useDismiss } from "../../composables/useDismiss.ts";
 import { useInert } from "../../composables/useInert.ts";
+import { useBackdropClick } from "../../composables/useBackdropClick.ts";
 
 interface LightboxItem {
     url: string;
@@ -46,6 +47,7 @@ const isOpen = (): boolean =>
 function close(): void {
     emit("update:index", -1);
 }
+const backdrop = useBackdropClick(close);
 function prev(): void {
     if (props.index > 0) emit("update:index", props.index - 1);
 }
@@ -78,6 +80,22 @@ useFocusTrap(root, isOpen);
 useScrollLock(isOpen);
 // Escape closes only the topmost overlay (shared dismiss stack), not the whole stack.
 useDismiss(isOpen, close);
+
+// The focused arrow disappears on the first and last image: keep focus inside.
+watch(
+    () => props.index,
+    () =>
+        nextTick(() => {
+            const el = root.value;
+            if (!isOpen() || !isTop() || !el) return;
+            if (el.contains(document.activeElement)) return;
+            // The remaining arrow first, so keyboard browsing goes on.
+            (
+                el.querySelector<HTMLElement>(".n-lb__prev, .n-lb__next") ??
+                el.querySelector<HTMLElement>(".n-lb__x")
+            )?.focus();
+        }),
+);
 </script>
 
 <template>
@@ -92,7 +110,9 @@ useDismiss(isOpen, close);
                 role="dialog"
                 aria-modal="true"
                 :aria-label="lbl.dialogLabel"
-                @click.self="close"
+                @pointerdown.capture="backdrop.onPointerdown"
+                @pointerup.capture="backdrop.onPointerup"
+                @click="backdrop.onClick"
             >
                 <button
                     type="button"
@@ -141,13 +161,17 @@ useDismiss(isOpen, close);
     display: flex;
     align-items: center;
     justify-content: center;
-    background: var(--overlay);
+    /* Dark in both themes: the buttons and caption are white, and the page
+       must not compete with the photo. */
+    background: var(--lightbox-bg, rgba(8, 9, 12, 0.9));
     backdrop-filter: blur(3px);
     padding: 40px;
 }
 .n-lb__img {
-    max-width: 90vw;
+    min-width: 0;
+    max-width: min(90vw, 100%);
     max-height: 82vh;
+    object-fit: contain;
     border-radius: 10px;
     box-shadow: var(--shadow-lg);
 }
@@ -160,12 +184,12 @@ useDismiss(isOpen, close);
     height: 44px;
     border-radius: 50%;
     border: none;
-    background: rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.16);
     color: #fff;
     cursor: pointer;
 }
 .n-lb__btn:hover {
-    background: rgba(255, 255, 255, 0.22);
+    background: rgba(255, 255, 255, 0.28);
 }
 .n-lb__btn:focus-visible {
     outline: 2px solid var(--accent);

@@ -37,6 +37,7 @@ export const ruMessages: Messages = {
     "pagination.jumpError": "Введите корректный номер страницы",
     "pagination.pageSize": "Показывать по",
     "table.empty": "Нет данных",
+    "table.loading": "Загрузка…",
     "table.clear": "Снять выделение",
     "table.selection": (count) => `Выбрано: ${count}`,
     "table.range": (from, to, total) => `${from}–${to} из ${total}`,
@@ -86,6 +87,7 @@ export const ruMessages: Messages = {
     "datePicker.time": "Время",
     "datePicker.hours": "Часы",
     "datePicker.minutes": "Минуты",
+    "datePicker.invalid": "Значение не распознано",
     richText: {
         toolbar: "Форматирование",
         bold: "Жирный (Ctrl+B)",

@@ -39,7 +39,9 @@ const GRADS: readonly string[] = [
 
 const initials = computed(() => {
     const p = props.name.trim().split(/\s+/);
-    return ((p[0] || "")[0] || "") + ((p[1] || "")[0] || "");
+    // by code point: an emoji or other astral character must not be cut in half
+    const first = (word?: string): string => Array.from(word ?? "")[0] ?? "";
+    return first(p[0]) + first(p[1]);
 });
 
 const grad = computed(() => {
@@ -92,6 +94,7 @@ const fontSize = computed(
 
 <style scoped>
 .n-avatar {
+    box-sizing: border-box;
     position: relative;
     display: inline-flex;
     align-items: center;
@@ -106,6 +109,7 @@ const fontSize = computed(
     object-fit: cover;
 }
 .n-avatar__status {
+    box-sizing: border-box;
     position: absolute;
     bottom: -1px;
     right: -1px;

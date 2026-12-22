@@ -5,6 +5,7 @@
 // <textarea> automatically — it is the single root element, no wrapper.
 import { computed, type PropType } from "vue";
 import { useFormField } from "../../composables/useFormField.ts";
+import { useTextDraft } from "../../composables/useTextDraft.ts";
 
 type TextareaValue = string | number;
 
@@ -28,15 +29,17 @@ const emit = defineEmits<{"update:modelValue": [value: string]}>();
 const field = useFormField();
 const invalid = computed(() => props.error || !!field?.invalid.value);
 
+// While typing, .trim leaves the typed text alone (so a space before the next
+// word survives); change/blur show the model again (like native v-model).
+const draft = useTextDraft<TextareaValue>(
+    () => props.modelValue,
+    (raw) => (props.modelModifiers.trim ? raw.trim() : raw),
+);
+
 function onInput(e: Event) {
-    const target = e.target
+    const target = e.target;
     if (!(target instanceof HTMLTextAreaElement)) return;
-
-    const value = props.modelModifiers.trim
-        ? target.value.trim()
-        : target.value;
-
-    emit("update:modelValue", value);
+    emit("update:modelValue", String(draft.type(target.value)));
 }
 </script>
 
@@ -45,7 +48,7 @@ function onInput(e: Event) {
         class="n-textarea"
         :class="{ 'n-textarea--error': invalid }"
         :rows="rows"
-        :value="modelValue"
+        :value="draft.display.value"
         :placeholder="placeholder"
         :disabled="disabled"
         :aria-invalid="invalid || undefined"
@@ -53,11 +56,14 @@ function onInput(e: Event) {
         :aria-labelledby="field?.labelledby.value || undefined"
         :aria-describedby="field?.describedBy.value || undefined"
         @input="onInput"
+        @change="draft.reset"
+        @blur="draft.reset"
     />
 </template>
 
 <style scoped>
 .n-textarea {
+    box-sizing: border-box;
     width: 100%;
     min-height: 74px;
     padding: 10px 12px;
@@ -82,6 +88,10 @@ function onInput(e: Event) {
 .n-textarea--error {
     border-color: var(--danger);
     border-width: 1.5px;
+}
+.n-textarea--error:focus {
+    border-color: var(--danger);
+    box-shadow: 0 0 0 2px var(--danger);
 }
 .n-textarea:disabled {
     background: var(--surface-3);

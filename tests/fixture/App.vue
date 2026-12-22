@@ -1,6 +1,8 @@
 <script setup>
 import { ref, defineComponent, h } from "vue";
 import * as ds from "@ds";
+import DataFixes from "./DataFixes.vue";
+import FormFixes from "./FormFixes.vue";
 import { sanitizeHtml, safeUrl } from "@internal/utils/sanitize.ts";
 const {
     NRichText,
@@ -159,6 +161,16 @@ const audit = (window.audit = {
     ),
     disabled: ref(false),
 });
+// mode=overlay-fixes: dialogs, popups and the anchored form together.
+const fixes = (audit.fixes = {
+    modal: ref(false),
+    palette: ref(false),
+    section: ref("b"),
+    text: ref("typed text"),
+    finish: null,
+});
+const slowDelete = () =>
+    confirm.run(() => new Promise((resolve) => (fixes.finish = resolve)));
 const FakeLink = defineComponent({
     setup(_, { attrs, slots }) {
         return () =>
@@ -254,6 +266,65 @@ const FakeLink = defineComponent({
                     ></template
                 >
             </NModal>
+        </template>
+        <template v-else-if="mode === 'overlay-fixes'">
+            <NToaster />
+            <button id="fx-open" @click="fixes.modal.value = true">
+                Open form
+            </button>
+            <button id="fx-ask" @click="confirm.ask({ id: 1 })">Ask</button>
+            <NPopover label="Filters"
+                ><NSelect
+                    v-model="selected"
+                    :options="options"
+                    aria-label="Popover select"
+                />
+                <NMultiSelect
+                    v-model="audit.multi.value"
+                    :options="options"
+                    label="Popover letters"
+                />
+                <NDatePicker v-model="dpDate" aria-label="Popover date"
+            /></NPopover>
+            <NPopover label="Tail"
+                ><NMultiSelect
+                    v-model="audit.multi.value"
+                    :options="options"
+                    label="Tail letters"
+            /></NPopover>
+            <button id="fx-tail">After tail</button>
+            <NDropdown :items="[{ label: 'First' }, { label: 'Second' }]"
+                ><button id="fx-menu">Menu</button></NDropdown
+            >
+            <button id="fx-after">After menu</button>
+            <ds.NAnchoredForm
+                v-model="fixes.section.value"
+                height="260px"
+                :sections="[
+                    { value: 'a', label: 'Alpha section' },
+                    { value: 'b', label: 'Beta section' },
+                    { value: 'c', label: 'Gamma section' },
+                ]"
+            >
+                <template #section-a><div style="height: 300px" /></template>
+                <template #section-b><div style="height: 300px" /></template>
+                <template #section-c><div style="height: 20px" /></template>
+            </ds.NAnchoredForm>
+            <NCommandPalette
+                v-model="fixes.palette.value"
+                :commands="[{ label: 'One', hint: 'G then O' }]"
+            />
+            <NModal v-model="fixes.modal.value" title="Form">
+                <input v-model="fixes.text.value" aria-label="Form field" />
+            </NModal>
+            <NConfirmDialog
+                v-model="confirm.open"
+                message="Delete it?"
+                :loading="confirm.loading"
+                @confirm="slowDelete"
+                @cancel="audit.cancels++"
+            />
+            <div style="height: 1200px" />
         </template>
         <template v-else-if="mode === 'drop'"
             ><NDropzone
@@ -455,6 +526,8 @@ const FakeLink = defineComponent({
                     },
                 ]"
         /></template>
+        <DataFixes v-else-if="mode === 'data'" />
+        <FormFixes v-else-if="mode === 'form-fixes'" />
         <template v-else><NButton>Mounted</NButton></template>
     </main>
 </template>

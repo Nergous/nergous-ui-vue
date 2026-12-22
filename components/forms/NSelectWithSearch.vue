@@ -14,12 +14,14 @@ import {
 } from "vue";
 import NIcon from "../primitives/NIcon.vue";
 import { useFormField } from "../../composables/useFormField.ts";
-import { useFloating } from "../../composables/useFloating.ts";
-import { focusableWithin } from "../../composables/useFocusTrap.ts";
+import { useFloating, tabFromPopup } from "../../composables/useFloating.ts";
+import { useDismiss } from "../../composables/useDismiss.ts";
+import { scrollWithin } from "../../utils/dom.ts";
 
 // NSelectWithSearch — single-select listbox with a client-side search box.
 // Same value contract as NSelect (v-model + :options [{value,label,disabled?}]);
 // adds a filter field in the popup for long option lists.
+// `size` (`sm` | `md` | `lg`) matches NInput and NButton.
 // Keyboard: type to filter, ↑/↓ move, Enter select, Esc close, Home/End.
 type SelectValue = string | number;
 
@@ -45,6 +47,7 @@ const props = defineProps({
     noResultsText: { type: String, default: undefined },
     error: { type: Boolean, default: false },
     disabled: { type: Boolean, default: false },
+    size: { type: String as PropType<"sm" | "md" | "lg">, default: "md" },
 });
 // Labels: prop → provided locale (useLocale) → English default.
 const lbl = useLabels(props, {
@@ -77,8 +80,10 @@ const open = ref(false);
 const root = ref<HTMLElement | null>(null);
 const triggerEl = ref<HTMLButtonElement | null>(null);
 const popup = ref<HTMLElement | null>(null);
-const floating = useFloating(root, popup, open);
+// Like NSelect, the list may be wider than a narrow control so labels stay whole.
+const floating = useFloating(root, popup, open, { matchWidth: false, keepWidth: true });
 const searchEl = ref<HTMLInputElement | null>(null);
+const listEl = ref<HTMLElement | null>(null);
 const optionEls = ref<HTMLElement[]>([]);
 const activeIndex = ref(-1);
 const query = ref("");
@@ -128,8 +133,9 @@ function nextEnabled(from: number, dir: number): number {
     return from;
 }
 
+// Scrolls the list only; scrollIntoView() would also move the page.
 function scrollActiveIntoView(): void {
-    optionEls.value[activeIndex.value]?.scrollIntoView({ block: "nearest" });
+    scrollWithin(listEl.value, optionEls.value[activeIndex.value]);
 }
 
 function openMenu(): void {
@@ -139,7 +145,7 @@ function openMenu(): void {
     const cur = selectedFilteredIndex();
     activeIndex.value = cur >= 0 ? cur : firstEnabled();
     nextTick(() => {
-        searchEl.value?.focus();
+        searchEl.value?.focus({ preventScroll: true });
         scrollActiveIntoView();
     });
 }
@@ -147,7 +153,16 @@ function openMenu(): void {
 function closeMenu(returnFocus = false): void {
     open.value = false;
     activeIndex.value = -1;
-    if (returnFocus) triggerEl.value?.focus();
+    if (returnFocus) triggerEl.value?.focus({ preventScroll: true });
+}
+
+// Escape also closes the popup when focus has left the search field, before it
+// reaches a surrounding modal or drawer.
+useDismiss(open, () => closeMenu(true));
+
+// Clicks on the padding, the list or the empty state keep the search focused.
+function keepSearchFocus(e: MouseEvent): void {
+    if (e.target !== searchEl.value) e.preventDefault();
 }
 
 function toggle(): void {
@@ -183,6 +198,8 @@ watch(filtered, () => {
 
 // Keys handled on the search field (which holds focus while the popup is open).
 function onKeydown(e: KeyboardEvent): void {
+    // Enter, Escape and arrows belong to the IME while it is composing.
+    if (e.isComposing) return;
     switch (e.key) {
         case "ArrowDown":
             e.preventDefault();
@@ -217,32 +234,20 @@ function onKeydown(e: KeyboardEvent): void {
             }
             break;
         case "Tab":
-            if (open.value) {
-                const trigger = triggerEl.value;
-                const owner = trigger?.closest<HTMLElement>("[data-overlay]");
-                if (owner) {
-                    e.preventDefault();
-                    const items = focusableWithin(owner).filter(
-                        (el) => !popup.value?.contains(el),
-                    );
-                    const index = trigger ? items.indexOf(trigger) : -1;
-                    const next =
-                        items[
-                            (index + (e.shiftKey ? -1 : 1) + items.length) %
-                                items.length
-                        ];
-                    closeMenu();
-                    next?.focus();
-                } else closeMenu(true);
+            if (open.value && triggerEl.value) {
+                tabFromPopup(e, triggerEl.value, popup.value);
+                closeMenu();
             }
             break;
     }
 }
 
 function onTriggerKeydown(e: KeyboardEvent): void {
-    if (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ") {
+    if (["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) {
         e.preventDefault();
         openMenu();
+    } else if (e.key === "Tab") {
+        closeMenu();
     } else if (e.key === "Escape" && open.value) {
         e.preventDefault();
         closeMenu();
@@ -280,7 +285,7 @@ watch(
             ref="triggerEl"
             type="button"
             class="n-selects__control"
-            :class="{ placeholder: !selected }"
+            :class="['n-selects__control--' + size, { placeholder: !selected }]"
             role="combobox"
             aria-haspopup="listbox"
             :aria-expanded="open"
@@ -305,6 +310,7 @@ watch(
                     ref="popup"
                     :style="floating.style.value"
                     class="n-selects__pop"
+                    @mousedown="keepSearchFocus"
                 >
                     <div class="n-selects__search-wrap">
                         <NIcon
@@ -335,6 +341,7 @@ watch(
 
                     <ul
                         :id="listId"
+                        ref="listEl"
                         class="n-selects__list"
                         role="listbox"
                         :aria-label="lbl.searchPlaceholder"
@@ -413,6 +420,20 @@ watch(
 .n-selects.error .n-selects__control {
     border-color: var(--danger);
     border-width: 1.5px;
+}
+.n-selects.error.open .n-selects__control,
+.n-selects.error .n-selects__control:focus-visible {
+    border-color: var(--danger);
+    box-shadow: 0 0 0 2px var(--danger);
+}
+.n-selects__control.n-selects__control--sm {
+    height: 32px;
+    border-radius: var(--radius-sm);
+    font-size: 12.5px;
+}
+.n-selects__control.n-selects__control--lg {
+    height: calc(var(--control-h) + 6px);
+    font-size: calc(var(--fs) + 0.5px);
 }
 .n-selects__control:disabled {
     background: var(--surface-3);

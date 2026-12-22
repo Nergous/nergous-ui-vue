@@ -5,6 +5,72 @@ The project loosely follows [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Added
+
+- `NDataTable`: `loading` and `loadingText` props, `v-model:page`
+  (`update:page` is also emitted without it); `table.loading` message.
+- `size="sm" | "md" | "lg"` on `NSelect`, `NSelectWithSearch`, `NMultiSelect`,
+  `NDatePicker` and `NSegmented`.
+- `disabled` options in `NSegmented`, `NRadioGroup` and `NTabs` now work.
+- `NDatePicker` emits `update:invalid` for text it cannot read, marks the field
+  invalid for form validation and no longer submits on Enter in that state;
+  `datePicker.invalid` message.
+- `NModal` `dismissible` prop (default `true`).
+- `--header-h` token shared by `NSidebar` and `NTopbar` (68px).
+- `useLabels` and `ICON_NAMES` exports.
+
+### Changed
+
+- The `NMultiSelect` dropdown panel is animated.
+- `NSidebar` collapses smoothly: nothing is removed from the DOM, texts fade
+  while the width changes, icons stay in place and group headings turn into
+  dividers. Footer content receives the same `collapsed` flag and should fade
+  its texts instead of removing them. Buttons in the footer draw 18px icons.
+  The brand block is as high as the topbar (was 64px).
+- The mobile drawer keeps its texts while sliding, takes and returns focus and
+  emits `update:collapsed` on Escape.
+- Control heights are aligned: `lg` is `--control-h` + 6px for every control
+  (was 44px for `NInput`), `NSegmented` follows the density (was 38px).
+- `NSelect` and `NMultiSelect` size themselves by the longest label (up to
+  32ch), so choosing a value no longer changes their width.
+- `NButton` wraps its content in `.n-btn__content`; `NDataTable` wraps cell
+  content in `.n-table__cell`.
+- `.trim` and `.number` models of `NInput` normalize the field text on
+  change/blur, not while typing.
+- `tone` types of `NAlert`, `NProgress` and `NActivityRow` list only the
+  supported values. Full `Messages` dictionaries need the new keys.
+- `--ok`, `--warn`, `--info` and the dark `--accent-h` are darker for contrast;
+  themes set `color-scheme`. The lightbox backdrop is dark in both themes
+  (`--lightbox-bg`).
+
+### Fixed
+
+- Toasts stay above modals and drawers, clickable and announced; closing a
+  toast no longer makes the stack jump.
+- Releasing a text selection outside a dialog no longer closes it; a
+  confirmation cannot be dismissed while `loading`.
+- `NPopover` stays open while selects and pickers inside it are used and can be
+  reached with Tab; closing it with such popups inside no longer throws.
+- Opening dropdowns no longer scrolls the page, the flip side is chosen once per
+  opening, and the disappearing scrollbar no longer shifts the content.
+- `Ctrl/Cmd+K` works with non-Latin keyboard layouts.
+- `NDataTable`: the bulk bar covers the header instead of pushing rows down,
+  locale-aware sorting, no column jitter, a usable stacked layout; pagination
+  wraps and keeps a constant number of slots.
+- `NIconTooltip` near the right edge, hidden `NTooltip` causing scrollbars.
+- `NMultiSelect` keeps selected values that are not among the current options.
+- `NRichText` keeps lists, headings and quotes after the last character is
+  erased.
+- Error fields keep the danger ring while focused; a loading button keeps its
+  width; controls no longer depend on the optional reset for `box-sizing`.
+- `NAnchoredForm` scroll spy no longer jumps back from a short last section.
+- With a modal open, toast buttons are part of the Tab cycle.
+- Tab leaves a popover correctly from a list opened by its first or last control.
+- `NDatePicker` shows a message under unreadable text (unless its `NFormField`
+  shows an error).
+- The `NSelectWithSearch` list can be wider than a narrow control, so labels are
+  not broken mid-word, and keeps its width while searching.
+
 ## v1.2.0 - 2026-10-06
 
 ### Added

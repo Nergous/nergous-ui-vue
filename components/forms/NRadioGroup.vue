@@ -12,13 +12,15 @@ interface RadioOption {
 }
 
 // NRadioGroup — single-choice radio buttons. v-model holds the selected value.
-// options: [{ value, label }]. Give the group an `aria-label`.
+// options: [{ value, label, disabled? }]. `disabled` locks the whole group.
+// Give the group an `aria-label`.
 //
 // Keyboard (WAI-ARIA radiogroup) lives in useRovingRadio: ←/↑/→/↓ + Home/End,
 // selection follows focus, and the group is a single Tab stop.
 const props = defineProps({
     modelValue: { type: [String, Number] as PropType<RadioValue>, default: "" },
     options: { type: Array as PropType<RadioOption[]>, default: () => [] },
+    disabled: { type: Boolean, default: false },
 });
 
 const emit = defineEmits<{"update:modelValue": [value: RadioValue]}>();
@@ -27,6 +29,7 @@ const { setBtnRef, tabStop, select, onKeydown } = useRovingRadio(
     () => props.options,
     () => props.modelValue,
     (v) => emit("update:modelValue", v),
+    () => props.disabled,
 );
 
 // Surrounding NFormField (if any) names the group and supplies invalid/required.
@@ -41,6 +44,7 @@ const field = useFormField();
         :aria-describedby="field?.describedBy.value || undefined"
         :aria-invalid="field?.invalid.value || undefined"
         :aria-required="field?.required.value || undefined"
+        :aria-disabled="disabled || undefined"
         @keydown="onKeydown"
     >
         <button
@@ -51,6 +55,7 @@ const field = useFormField();
             class="n-radio"
             role="radio"
             :aria-checked="modelValue === o.value"
+            :disabled="disabled || o.disabled"
             :tabindex="i === tabStop ? 0 : -1"
             @click="select(i)"
         >
@@ -86,7 +91,15 @@ const field = useFormField();
     outline: 2px solid var(--accent);
     outline-offset: 3px;
 }
+.n-radio:disabled {
+    color: var(--text-3);
+    cursor: not-allowed;
+}
+.n-radio:disabled .n-radio__ring {
+    opacity: 0.55;
+}
 .n-radio__ring {
+    box-sizing: border-box;
     width: 20px;
     height: 20px;
     border-radius: 50%;

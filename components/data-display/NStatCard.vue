@@ -119,6 +119,8 @@ const spark = computed(() => {
     border-radius: 6px;
     font-size: 11.5px;
     font-weight: 700;
+    flex: none;
+    white-space: nowrap;
 }
 .n-stat__delta.up {
     color: var(--ok);

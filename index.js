@@ -12,6 +12,7 @@
 import "./styles/tokens.css";
 
 // primitives
+import { ICON_NAMES } from "./components/primitives/icons.ts";
 import NIcon from "./components/primitives/NIcon.vue";
 
 // forms
@@ -86,6 +87,7 @@ import {
     provideLocale,
     createLocale,
     useMessages,
+    useLabels,
 } from "./composables/useLocale.ts";
 import { enMessages } from "./locales/en.ts";
 import { ruMessages } from "./locales/ru.ts";
@@ -158,6 +160,8 @@ export {
     provideLocale,
     createLocale,
     useMessages,
+    useLabels,
+    ICON_NAMES,
     enMessages,
     ruMessages,
     useConfirm,

@@ -15,14 +15,18 @@ type SegmentedOption = {
 
 // NSegmented — single-choice segmented control. Semantically a radio group,
 // visually an inline button group. v-model holds the selected value.
-// options: [{ value, label }] or [{ value, icon, label }] — for icon-only options
-// `label` is still used as the accessible name. Give the group an `aria-label`.
+// options: [{ value, label, disabled? }] or [{ value, icon, label }] — for
+// icon-only options `label` is still used as the accessible name. `disabled`
+// locks the whole group. `size` (`sm` | `md` | `lg`) gives the control the
+// height of NInput and NButton. Give the group an `aria-label`.
 //
 // Keyboard (WAI-ARIA radiogroup) lives in useRovingRadio: ←/↑/→/↓ + Home/End,
 // selection follows focus, and the group is a single Tab stop.
 const props = defineProps({
     modelValue: { type: [String, Number] as PropType<SegmentedValue>, default: "" },
     options: { type: Array as PropType<SegmentedOption[]>, default: () => [] },
+    disabled: { type: Boolean, default: false },
+    size: { type: String as PropType<"sm" | "md" | "lg">, default: "md" },
 });
 
 const emit = defineEmits<{"update:modelValue": [value: SegmentedValue]}>();
@@ -31,6 +35,7 @@ const { setBtnRef, tabStop, select, onKeydown } = useRovingRadio(
     () => props.options,
     () => props.modelValue,
     (v) => emit("update:modelValue", v),
+    () => props.disabled,
 );
 
 // Surrounding NFormField (if any) names the group and supplies invalid/required.
@@ -40,11 +45,13 @@ const field = useFormField();
 <template>
     <div
         class="n-seg"
+        :class="'n-seg--' + size"
         role="radiogroup"
         :aria-labelledby="field?.labelledby.value || undefined"
         :aria-describedby="field?.describedBy.value || undefined"
         :aria-invalid="field?.invalid.value || undefined"
         :aria-required="field?.required.value || undefined"
+        :aria-disabled="disabled || undefined"
         @keydown="onKeydown"
     >
         <button
@@ -56,6 +63,7 @@ const field = useFormField();
             :class="{ on: modelValue === o.value, icon: !!o.icon }"
             role="radio"
             :aria-checked="modelValue === o.value"
+            :disabled="disabled || o.disabled"
             :aria-label="o.icon ? o.label || undefined : undefined"
             :tabindex="i === tabStop ? 0 : -1"
             @click="select(i)"
@@ -68,20 +76,30 @@ const field = useFormField();
 
 <style scoped>
 .n-seg {
+    /* Segment height; the track adds 3px on each side. */
+    --n-seg-h: calc(var(--control-h) - 6px);
     display: inline-flex;
     gap: 3px;
     padding: 3px;
-    border-radius: 9px;
+    border-radius: var(--radius-md);
     background: var(--surface-3);
 }
+.n-seg--sm {
+    --n-seg-h: 26px;
+    border-radius: var(--radius-sm);
+}
+.n-seg--lg {
+    --n-seg-h: var(--control-h);
+}
 .n-seg__btn {
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     justify-content: center;
-    height: 32px;
+    height: var(--n-seg-h);
     padding: 0 13px;
     border: none;
-    border-radius: 7px;
+    border-radius: calc(var(--radius-md) - 3px);
     background: transparent;
     color: var(--text-3);
     font-family: inherit;
@@ -94,10 +112,14 @@ const field = useFormField();
         box-shadow 0.18s;
 }
 .n-seg__btn.icon {
-    width: 32px;
+    width: var(--n-seg-h);
     padding: 0;
 }
-.n-seg__btn:not(.on):hover {
+.n-seg__btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+.n-seg__btn:not(.on, :disabled):hover {
     color: var(--text-2);
 }
 .n-seg__btn.on {

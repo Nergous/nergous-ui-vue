@@ -29,7 +29,7 @@ unique keys named by `rowKey` (default `id`).
 |---|---|---|
 | NInput, NTextarea, NRichText | modelValue / update:modelValue | no content slot |
 | NSelect, NSelectWithSearch, NRadioGroup, NSegmented, NTabs | modelValue / update:modelValue; options/tabs | no native option slot |
-| NDatePicker | string modelValue / update:modelValue in the native input format of its type | none |
+| NDatePicker | string modelValue / update:modelValue in the native input format of its type; update:invalid | none |
 | NMultiSelect | array modelValue / update:modelValue, kept in options order | none |
 | NCheckbox, NSwitch | Boolean modelValue / update:modelValue | default label |
 | NPagination | page / update:page; pages normalized to at least 1; optional jumpable input; optional pageSize / update:pageSize with pageSizes; hideOnSinglePage with total | none |
@@ -39,14 +39,14 @@ unique keys named by `rowKey` (default `id`).
 | NLightbox | index / update:index; -1 closes | none |
 | NDropdown | select(item); item.action() also runs | default({open}): one trigger |
 | NCommandPalette | modelValue / update:modelValue; run(command), update:query | none |
-| NDataTable | selected / update:selected; allMatching / update:allMatching; row-click, sort-change({key,dir}) | cell-key({row,value}); bulk({selected,allMatching,count,clear}); empty |
+| NDataTable | selected / update:selected; allMatching / update:allMatching; page / update:page; loading prop; row-click, sort-change({key,dir}) | cell-key({row,value}); bulk({selected,allMatching,count,clear}); empty |
 | NFilterChips | remove(key), reset | none |
 | NColumnPicker | hidden / update:hidden | none |
 | NToolbar | none | search, default, actions |
 | NActionBar | dirty prop | default (actions); status({dirty}) |
 | NBreadcrumbs, NSortHandle, NIconTooltip | presentation; NSortHandle forwards listeners to its button | none |
 | NDropzone | files(File[]) | none |
-| NSidebar | modelValue / update:modelValue; navigate(item); collapsed prop | footer({collapsed}) |
+| NSidebar | modelValue / update:modelValue; navigate(item); collapsed and mobile props; update:collapsed (Escape in the mobile drawer) | footer({collapsed}): fade texts, keep them in the DOM |
 | NTopbar | toggle | left, default, right |
 | NStepper, NAnchorNav | modelValue / update:modelValue | none |
 | NWizard | modelValue / update:modelValue | default({step,index,count}); footer({index,count,isFirst,isLast,prev,next,goTo}) |

@@ -6,9 +6,11 @@ import { useFocusTrap } from "../../composables/useFocusTrap.ts";
 import { useScrollLock } from "../../composables/useScrollLock.ts";
 import { useDismiss } from "../../composables/useDismiss.ts";
 import { useInert } from "../../composables/useInert.ts";
+import { useBackdropClick } from "../../composables/useBackdropClick.ts";
 
 // NModal — centered dialog. v-model controls open state; emits `close` on dismiss.
-// Props: title, width, closeLabel. Default slot is the body; #footer slot
+// Props: title, width, closeLabel, dismissible (false disables ×, Escape and the
+// backdrop while the app works). Default slot is the body; #footer slot
 // receives { close }. Locks body scroll and traps focus while open.
 const props = defineProps({
     modelValue: { type: Boolean, default: false },
@@ -16,6 +18,7 @@ const props = defineProps({
     dialogLabel: { type: String, default: undefined },
     width: { type: String, default: "460px" },
     closeLabel: { type: String, default: undefined },
+    dismissible: { type: Boolean, default: true },
 });
 // Labels: prop → provided locale (useLocale) → English default.
 const lbl = useLabels(props, {
@@ -28,6 +31,12 @@ function close() {
     emit("close");
 }
 
+// ×, Escape and backdrop; the footer's close() stays the app's own call.
+function dismiss() {
+    if (props.dismissible) close();
+}
+const backdrop = useBackdropClick(dismiss);
+
 const dialogEl = ref(null);
 const overlayEl = ref(null);
 const titleId = useId();
@@ -36,7 +45,7 @@ const { layer } = useInert(() => props.modelValue, [overlayEl]);
 useFocusTrap(overlayEl, () => props.modelValue);
 useScrollLock(() => props.modelValue);
 // Escape closes only the topmost overlay (shared dismiss stack), not the whole stack.
-useDismiss(() => props.modelValue, close);
+useDismiss(() => props.modelValue, dismiss);
 </script>
 
 <template>
@@ -48,7 +57,9 @@ useDismiss(() => props.modelValue, close);
                 ref="overlayEl"
                 :style="{ zIndex: layer }"
                 data-overlay
-                @click.self="close"
+                @pointerdown.capture="backdrop.onPointerdown"
+                @pointerup.capture="backdrop.onPointerup"
+                @click="backdrop.onClick"
             >
                 <div
                     ref="dialogEl"
@@ -65,7 +76,8 @@ useDismiss(() => props.modelValue, close);
                             type="button"
                             class="n-modal__x"
                             :aria-label="lbl.closeLabel"
-                            @click="close"
+                            :disabled="!dismissible"
+                            @click="dismiss"
                         >
                             <NIcon name="x" :size="18" />
                         </button>
@@ -115,6 +127,8 @@ useDismiss(() => props.modelValue, close);
     border-bottom: 1px solid var(--border);
 }
 .n-modal__head h3 {
+    min-width: 0;
+    overflow-wrap: anywhere;
     margin: 0;
     font-size: 16px;
     font-weight: 800;
@@ -139,7 +153,12 @@ useDismiss(() => props.modelValue, close);
         border-color 0.15s ease,
         color 0.15s ease;
 }
-.n-modal__x:hover {
+.n-modal__x:disabled {
+    color: var(--text-3);
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+.n-modal__x:hover:not(:disabled) {
     background: var(--surface-3);
     border-color: var(--text-3);
     color: var(--text);

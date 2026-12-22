@@ -85,6 +85,7 @@ function prev(): void {
             v-if="progress"
             class="n-wizard__progress"
             role="progressbar"
+            :aria-label="title || lbl.navLabel"
             :aria-valuenow="pct"
             aria-valuemin="0"
             aria-valuemax="100"
@@ -166,6 +167,7 @@ function prev(): void {
 }
 .n-wizard__foot {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 10px;
     padding: 16px 24px;
