@@ -5,6 +5,11 @@ The project loosely follows [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Fixed
+
+- The toggle of an open `NPopover` (and so of `NColumnPicker`) gets the accent
+  ring like an open `NSelect`; before, only the chevron turned.
+
 ## v1.3.0 - 2026-12-22
 
 ### Added

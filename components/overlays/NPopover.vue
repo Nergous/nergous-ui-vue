@@ -172,15 +172,20 @@ defineExpose({ close });
     font-size: var(--fs);
     white-space: nowrap;
     cursor: pointer;
-    transition: border-color 0.14s ease;
+    transition:
+        border-color 0.14s ease,
+        box-shadow 0.14s ease;
 }
-.n-pop__toggle:hover:not(:disabled),
-.n-pop__toggle[aria-expanded="true"] {
+.n-pop__toggle:hover:not(:disabled) {
     border-color: var(--border-2);
 }
+/* The ring of an open NSelect. The transparent outline is what remains of it
+   in forced-colors mode, where shadows are dropped. */
+.n-pop__toggle[aria-expanded="true"]:not(:disabled),
 .n-pop__toggle:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent);
+    outline: 2px solid transparent;
 }
 .n-pop__toggle:disabled {
     background: var(--surface-3);
