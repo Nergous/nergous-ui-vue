@@ -5,6 +5,8 @@ The project loosely follows [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+## v1.3.0 - 2026-12-22
+
 ### Added
 
 - `NDataTable`: `loading` and `loadingText` props, `v-model:page`
