@@ -14,6 +14,8 @@ The project loosely follows [Semantic Versioning](https://semver.org/).
 
 - The toggle of an open `NPopover` (and so of `NColumnPicker`) gets the accent
   ring like an open `NSelect`; before, only the chevron turned.
+- An open or focused `NMultiSelect` has the same ring (danger colored with an
+  error) instead of a barely changed border.
 
 ## v1.3.0 - 2026-12-22
 

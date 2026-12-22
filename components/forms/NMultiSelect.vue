@@ -298,15 +298,20 @@ onBeforeUnmount(() =>
     font-size: var(--fs);
     font-weight: 600;
     cursor: pointer;
-    transition: border-color 0.14s ease;
+    transition:
+        border-color 0.14s ease,
+        box-shadow 0.14s ease;
 }
-.n-ms__control:hover:not(:disabled),
-.n-ms__control[aria-expanded="true"] {
+.n-ms__control:hover:not(:disabled) {
     border-color: var(--border-2);
 }
+/* The ring of an open NSelect. The transparent outline is what remains of it
+   in forced-colors mode, where shadows are dropped. */
+.n-ms__control[aria-expanded="true"]:not(:disabled),
 .n-ms__control:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent);
+    outline: 2px solid transparent;
 }
 .n-ms__control:disabled {
     background: var(--surface-3);
@@ -322,8 +327,10 @@ onBeforeUnmount(() =>
     border-color: var(--danger);
     border-width: 1.5px;
 }
+.n-ms.error .n-ms__control[aria-expanded="true"],
 .n-ms.error .n-ms__control:focus-visible {
-    outline-color: var(--danger);
+    border-color: var(--danger);
+    box-shadow: 0 0 0 2px var(--danger);
 }
 .n-ms__control.n-ms__control--sm {
     height: 32px;
