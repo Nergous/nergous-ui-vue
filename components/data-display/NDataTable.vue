@@ -483,7 +483,11 @@ onBeforeUnmount(() => {
                                     :tabindex="bulkVisible ? -1 : undefined"
                                     @click="toggleSort(col)"
                                 >
-                                    {{ col.label }}
+                                    <span
+                                        class="n-table__label"
+                                        :data-sizer="col.label"
+                                        >{{ col.label }}</span
+                                    >
                                     <!-- always rendered: sorting never resizes columns -->
                                     <NIcon
                                         :name="
@@ -679,6 +683,28 @@ onBeforeUnmount(() => {
 }
 .n-table__sort:hover {
     color: var(--text-2);
+}
+/* the sorted column: heavier and darker than the other headings */
+.n-table th[aria-sort="ascending"] .n-table__sort,
+.n-table th[aria-sort="descending"] .n-table__sort {
+    color: var(--text);
+    font-weight: 800;
+}
+/* the heavy label always takes its room: sorting never resizes columns */
+.n-table__label {
+    display: inline-grid;
+    justify-items: start;
+}
+.n-table__sort--end .n-table__label {
+    justify-items: end;
+}
+.n-table__label::after {
+    content: attr(data-sizer);
+    content: attr(data-sizer) / "";
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    font-weight: 800;
 }
 .n-table__sort:focus-visible {
     outline: 2px solid var(--accent);

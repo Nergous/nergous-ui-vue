@@ -5,6 +5,11 @@ The project loosely follows [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Changed
+
+- `NDataTable`: the label of the sorted column is heavier and darker, in
+  addition to the arrow; column widths stay the same.
+
 ### Fixed
 
 - The toggle of an open `NPopover` (and so of `NColumnPicker`) gets the accent
